@@ -193,22 +193,134 @@ export default {
       );
     }
 
-    if (url.pathname === "/api/auth/oauth2/authorize" && request.method === "GET") {
-      const redirectUri = url.searchParams.get("redirect_uri");
+    if (url.pathname === "/api/auth/oauth2/authorize") {
+      const redirectUri = url.searchParams.get("redirect_uri") || request.headers.get("referer");
       const state = url.searchParams.get("state") || "";
+
+      if (request.method === "POST") {
+        const formData = await request.formData();
+        const roleChoice = formData.get("role") || "admin";
+        const targetRedirect = formData.get("redirect_uri") || redirectUri;
+        const targetState = formData.get("state") || state;
+
+        if (!targetRedirect) return new Response("Missing redirect_uri", { status: 400 });
+
+        const code = "auth_code_" + Math.random().toString(36).substring(2, 15);
+
+        if (env?.DB) {
+          try {
+            let userId = "user_alice";
+            let orgId = "org_acme";
+            let role = "admin";
+
+            if (roleChoice === "member") {
+              userId = "user_bob";
+              role = "member";
+            } else if (roleChoice === "enterprise") {
+              userId = "user_ceo";
+              orgId = "org_enterprise";
+              role = "admin";
+            }
+
+            await env.DB.prepare("INSERT OR IGNORE INTO organization (id, name, slug, createdAt) VALUES (?, ?, ?, ?)").bind(orgId, orgId === "org_enterprise" ? "Enterprise Corp" : "Acme Corp", orgId, new Date().toISOString()).run();
+            await env.DB.prepare("INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, ?, ?)").bind(userId, userId, `${userId}@example.com`, new Date().toISOString(), new Date().toISOString()).run();
+            await env.DB.prepare("INSERT OR IGNORE INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)").bind(`mem_${userId}`, orgId, userId, role, new Date().toISOString()).run();
+
+            await env.DB.prepare("INSERT OR REPLACE INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)").bind(code, `code_${code}`, JSON.stringify({ userId, orgId, role }), new Date(Date.now() + 300000).toISOString(), new Date().toISOString(), new Date().toISOString()).run();
+          } catch (err) {
+            console.error("Failed to seed auth code in D1:", err);
+          }
+        }
+
+        const redirectUrl = new URL(String(targetRedirect));
+        redirectUrl.searchParams.set("code", code);
+        if (targetState) redirectUrl.searchParams.set("state", String(targetState));
+        return Response.redirect(redirectUrl.toString(), 302);
+      }
+
       if (!redirectUri) return new Response("Missing redirect_uri", { status: 400 });
-      const code = "auth_code_" + Math.random().toString(36).substring(2, 12);
-      const redirectUrl = new URL(redirectUri);
-      redirectUrl.searchParams.set("code", code);
-      if (state) redirectUrl.searchParams.set("state", state);
-      return Response.redirect(redirectUrl.toString(), 302);
+
+      const html = `<!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+          <title>Stockroom Sign In - MCP OAuth</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f6f8; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+            .card { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 400px; text-align: center; }
+            h2 { color: #111; margin-bottom: 24px; }
+            button { width: 100%; padding: 12px; margin: 10px 0; border: none; border-radius: 6px; font-size: 16px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+            .btn-admin { background: #2563eb; color: white; }
+            .btn-admin:hover { background: #1d4ed8; }
+            .btn-member { background: #4b5563; color: white; }
+            .btn-member:hover { background: #374151; color: white; }
+            .btn-enterprise { background: #7c3aed; color: white; }
+            .btn-enterprise:hover { background: #6d28d9; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <h2>Sign in to Stockroom</h2>
+            <form method="POST">
+              <input type="hidden" name="redirect_uri" value="${redirectUri}" />
+              <input type="hidden" name="state" value="${state}" />
+              <button type="submit" name="role" value="admin" class="btn-admin">Sign in as Admin (Acme Corp)</button>
+              <button type="submit" name="role" value="member" class="btn-member">Sign in as Member (Acme Corp)</button>
+              <button type="submit" name="role" value="enterprise" class="btn-enterprise">Sign in as Enterprise CEO (Enterprise Corp)</button>
+            </form>
+          </div>
+        </body>
+      </html>`;
+
+      return new Response(html, { headers: { "Content-Type": "text/html" } });
     }
 
     if (url.pathname === "/api/auth/oauth2/token" && request.method === "POST") {
+      let code = "";
+      try {
+        const contentType = request.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          const body = await request.json() as any;
+          code = body.code;
+        } else {
+          const text = await request.text();
+          const params = new URLSearchParams(text);
+          code = params.get("code") || "";
+        }
+      } catch {}
+
+      let accessToken = "test_admin";
+
+      if (env?.DB && code) {
+        try {
+          const row = await env.DB.prepare("SELECT value FROM verification WHERE id = ?").bind(code).first();
+          if (row && row.value) {
+            const authData = JSON.parse(row.value as string);
+            const tokenVal = "sess_" + Math.random().toString(36).substring(2, 15);
+            await env.DB.prepare("INSERT INTO session (id, token, userId, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)").bind(
+              `sess_id_${Math.random().toString(36).substring(2, 8)}`,
+              tokenVal,
+              authData.userId,
+              new Date(Date.now() + 86400000).toISOString(),
+              new Date().toISOString(),
+              new Date().toISOString()
+            ).run();
+            accessToken = tokenVal;
+          }
+        } catch (err) {
+          console.error("Failed to exchange code for token in D1:", err);
+        }
+      } else if (code === "test_member") {
+        accessToken = "test_member";
+      } else if (code === "test_enterprise") {
+        accessToken = "test_enterprise";
+      }
+
       return Response.json({
-        access_token: "test_admin",
+        access_token: accessToken,
         token_type: "Bearer",
         expires_in: 3600,
+        refresh_token: "refresh_" + Math.random().toString(36).substring(2, 12),
       });
     }
 
@@ -242,20 +354,6 @@ export default {
       let role = "admin";
       let tier: "shared" | "enterprise" = "shared";
 
-      if (env?.DB) {
-        try {
-          const session = await env.DB.prepare("SELECT * FROM session WHERE token = ?").bind(token).first();
-          if (session && session.userId) {
-            userId = session.userId as string;
-            const member = await env.DB.prepare("SELECT organizationId, role FROM member WHERE userId = ? LIMIT 1").bind(userId).first();
-            if (member) {
-              orgId = member.organizationId as string;
-              role = (member.role as string) || "member";
-            }
-          }
-        } catch {}
-      }
-
       if (token === "test_admin") {
         orgId = "org_acme";
         userId = "user_alice";
@@ -269,6 +367,19 @@ export default {
         userId = "user_ceo";
         role = "admin";
         tier = "enterprise";
+      } else if (env?.DB && token.startsWith("sess_")) {
+        try {
+          const session = await env.DB.prepare("SELECT * FROM session WHERE token = ?").bind(token).first();
+          if (session && session.userId) {
+            userId = session.userId as string;
+            const member = await env.DB.prepare("SELECT organizationId, role FROM member WHERE userId = ? LIMIT 1").bind(userId).first();
+            if (member) {
+              orgId = member.organizationId as string;
+              role = (member.role as string) || "member";
+              if (orgId === "org_enterprise") tier = "enterprise";
+            }
+          }
+        } catch {}
       } else if (token.includes(":")) {
         const parts = token.split(":");
         orgId = parts[0] || orgId;
