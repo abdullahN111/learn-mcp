@@ -1,0 +1,13 @@
+{
+  "name": "learn-mcp-step-07",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-03-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "learn-mcp-auth-db",
+      "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+    }
+  ]
+}
