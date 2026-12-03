@@ -242,7 +242,25 @@ export default {
       let role = "admin";
       let tier: "shared" | "enterprise" = "shared";
 
-      if (token === "test_member") {
+      if (env?.DB) {
+        try {
+          const session = await env.DB.prepare("SELECT * FROM session WHERE token = ?").bind(token).first();
+          if (session && session.userId) {
+            userId = session.userId as string;
+            const member = await env.DB.prepare("SELECT organizationId, role FROM member WHERE userId = ? LIMIT 1").bind(userId).first();
+            if (member) {
+              orgId = member.organizationId as string;
+              role = (member.role as string) || "member";
+            }
+          }
+        } catch {}
+      }
+
+      if (token === "test_admin") {
+        orgId = "org_acme";
+        userId = "user_alice";
+        role = "admin";
+      } else if (token === "test_member") {
         orgId = "org_acme";
         userId = "user_bob";
         role = "member";
