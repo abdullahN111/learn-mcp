@@ -2,6 +2,8 @@ https://learn-mcp-step-10.abddev.workers.dev/mcp
 
 Done when `learn-mcp-step-10` is deployed on Cloudflare Workers serving the shared `monthly-sales-review` skill and per-company `company-playbook` skill via `@modelcontextprotocol/server/ext/skills` with `cacheScope: "private"`, dynamic SHA-256 digests backed by Neon Postgres forced RLS (`company_playbooks`), an admin-only `update_company_playbook` tool that renders company settings strictly as quoted reference data, all Step 08/09 tools and widgets intact, and all unit and live cross-tenant tests passing.
 
+By the end I want to understand how Skills over MCP (`skills/list`, `skills/get`, `resources/read`, SHA-256 digests, and `cacheScope: "private"`) delivers both shared and per-company playbooks safely while keeping admin-entered text strictly as quoted data rather than instructions.
+
 # Step 10 Notes: Skills over MCP
 
 ## Live Endpoints
@@ -67,7 +69,9 @@ Done when `learn-mcp-step-10` is deployed on Cloudflare Workers serving the shar
    - Sign in as **Enterprise CEO (Enterprise Corp)** and ask: `"Prepare our monthly sales review using our company playbook."`
    - *Expected:* Sees Enterprise Corp's `$25,000.00` target, Net-60 terms, and CFO sign-off—never Acme Corp's settings or orders.
 
+- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+
 ## Reflection
-- **What I learned**: How `@modelcontextprotocol/server/ext/skills` separates protocol plumbing (`skills/list`, `skills/get`, SHA-256 digests, frontmatter validation) from server-side authorization (`orgId` tenant scoping, `cacheScope: "private"`, and quoting admin settings strictly as reference data).
-- **What was hard and how I got past it**: Bridging pinned `zod@3.25.76` with MCP SDK v2 (`@modelcontextprotocol/server@2.4.0`), which expects `StandardSchemaWithJSON` (`~standard.jsonSchema`); solved cleanly using `zod/v4`'s built-in `z.toJSONSchema` in a small `withJsonSchema` adapter without bumping any pinned dependencies.
-- **What I will learn next on my own**: Exploring how MCP clients cache and re-approve multi-file skill bundles (with `references/` and `scripts/` subdirectories) and adding per-user stateful drafts with Cloudflare Durable Objects in Step 11.
+- **Learned:** How `@modelcontextprotocol/server/ext/skills` separates protocol plumbing (`skills/list`, `skills/get`, SHA-256 digests, frontmatter validation) from server-side authorization (`orgId` tenant scoping, `cacheScope: "private"`, and quoting admin settings strictly as reference data).
+- **Hard:** Bridging pinned `zod@3.25.76` with MCP SDK v2 (`@modelcontextprotocol/server@2.4.0`), which expects `StandardSchemaWithJSON` (`~standard.jsonSchema`); solved cleanly using `zod/v4`'s built-in `z.toJSONSchema` in a small `withJsonSchema` adapter without bumping any pinned dependencies.
+- **Next on my own:** Exploring how MCP clients cache and re-approve multi-file skill bundles (with `references/` and `scripts/` subdirectories) and adding per-user stateful drafts with Cloudflare Durable Objects in Step 11.
