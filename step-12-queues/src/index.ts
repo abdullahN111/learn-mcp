@@ -1,0 +1,1771 @@
+import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
+import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { createMcpHandler } from "agents/mcp/server";
+import { Pool } from "@neondatabase/serverless";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { z } from "zod/v4";
+import { getAuth } from "./auth.js";
+import {
+  ORDER_FORM_HTML,
+  ORDERS_TABLE_HTML,
+  SALES_CHART_HTML,
+} from "./widgets/generated.js";
+import {
+  buildCompanyPlaybookEntry,
+  companyPlaybookUri,
+  createStockroomSkillsExtension,
+  SHARED_SKILL_URI,
+  type CompanyPlaybook,
+} from "./skills/playbook.js";
+import {
+  callAddToDraft,
+  callCheckRateLimit,
+  callClearDraft,
+  callGetDraft,
+  getUserStateStub,
+  InMemoryUserStateNamespace,
+  tenantObjectName,
+  UserState,
+  type DraftLineItem,
+  type RateLimitResult,
+  type UserStateNamespaceLike,
+  type UserStateStub,
+} from "./user-state.js";
+import {
+  createImportRecord,
+  getImportStatusForUser,
+  handleOrderImportQueue,
+  IMPORT_BATCH_SIZE,
+  IMPORT_DLQ_NAME,
+  IMPORT_QUEUE_NAME,
+  InMemoryQueue,
+  markImportFailed,
+  MAX_CSV_BYTES,
+  parseOrderCsv,
+  splitIntoBatches,
+  testImportQueue,
+  testImportStore,
+  type MessageBatchLike,
+  type OrderImportBatchMessage,
+  type QueueProducerLike,
+  type TenantEnvelope,
+} from "./imports.js";
+
+export {
+  UserState,
+  tenantObjectName,
+  InMemoryUserStateNamespace,
+  InMemoryQueue,
+  IMPORT_QUEUE_NAME,
+  IMPORT_DLQ_NAME,
+  testImportStore,
+  testImportQueue,
+};
+export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
+export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
+export const ORDER_FORM_URI = "ui://stockroom/order-form.html";
+export { SHARED_SKILL_URI, companyPlaybookUri };
+
+const MAX_PAYLOAD_BYTES = 130_000;
+
+export interface TenantContext {
+  orgId: string;
+  userId: string;
+  role: string;
+  tier: "shared" | "enterprise";
+  requestId: string;
+}
+
+const contextStorage = new AsyncLocalStorage<{ env: Record<string, any>; tenant: TenantContext }>();
+
+export function getTenantContext(): TenantContext | undefined {
+  return contextStorage.getStore()?.tenant;
+}
+
+function withJsonSchema<T extends z.ZodType>(
+  schema: T
+): StandardSchemaWithJSON<z.input<T>, z.output<T>> {
+  const base = schema["~standard"];
+  const toJson = () => z.toJSONSchema(schema) as Record<string, unknown>;
+  return {
+    "~standard": {
+      ...base,
+      jsonSchema: {
+        input: toJson,
+        output: toJson,
+      },
+    },
+  } as unknown as StandardSchemaWithJSON<z.input<T>, z.output<T>>;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function getConnectionString(env: Record<string, any> | undefined): string | undefined {
+  const raw = env?.DATABASE_URL || process.env.DATABASE_URL;
+  if (!raw || typeof raw !== "string") return undefined;
+  return raw.replace("&channel_binding=require", "");
+}
+
+// Used ONLY in unit tests when env.USER_STATE binding is not supplied.
+const fallbackUserStateNamespace = new InMemoryUserStateNamespace();
+
+export function resetFallbackUserStates(): void {
+  fallbackUserStateNamespace.clearAll();
+}
+
+export function resetTestImports(): void {
+  testImportStore.clear();
+  testImportQueue.clear();
+}
+
+function resolveUserStateStub(): { stub: UserStateStub; tenant: TenantContext } {
+  const store = contextStorage.getStore();
+  const tenant = store?.tenant;
+  if (!tenant) {
+    throw new Error("Unauthorized: missing tenant context");
+  }
+  const ns = (store?.env?.USER_STATE as UserStateNamespaceLike | undefined) ?? fallbackUserStateNamespace;
+  return { stub: getUserStateStub(ns, tenant), tenant };
+}
+
+async function enforceWriteRateLimit(): Promise<
+  | { ok: true; rateLimit: RateLimitResult; stub: UserStateStub; tenant: TenantContext }
+  | {
+      ok: false;
+      response: {
+        content: Array<{ type: "text"; text: string }>;
+        structuredContent: Record<string, unknown>;
+        isError: true;
+      };
+    }
+> {
+  const { stub, tenant } = resolveUserStateStub();
+  const rateLimit = await callCheckRateLimit(stub);
+  if (!rateLimit.allowed) {
+    const payload = {
+      rateLimited: true,
+      limit: rateLimit.limit,
+      remaining: 0,
+      retryAfterSeconds: rateLimit.retryAfterSeconds,
+      resetAt: rateLimit.resetAt,
+    };
+    return {
+      ok: false,
+      response: {
+        content: [
+          {
+            type: "text",
+            text: `Rate limit exceeded: at most ${rateLimit.limit} write-tool calls per minute per user. Please wait ${rateLimit.retryAfterSeconds} second(s) and try again (resets at ${rateLimit.resetAt}).`,
+          },
+        ],
+        structuredContent: payload,
+        isError: true,
+      },
+    };
+  }
+  return { ok: true, rateLimit, stub, tenant };
+}
+
+// Used ONLY in unit tests when DATABASE_URL is not configured.
+const testOnlyPlaybooks = new Map<string, CompanyPlaybook>([
+  [
+    "org_acme",
+    {
+      org_id: "org_acme",
+      monthly_revenue_target: 5000,
+      target_notes: "Focus on mid-market hardware bundles and Q1 repeat-customer reorder velocity.",
+      product_terms: "Standard net-30 terms; 30-day unopened return window; discounts above 10% require manager sign-off.",
+      signoff_steps: "1. Sales rep drafts monthly review. 2. Regional Sales Manager reviews anomalies. 3. Finance approves monthly close.",
+      updated_by: "seed",
+      updated_at: "2026-03-01T00:00:00.000Z",
+    },
+  ],
+  [
+    "org_enterprise",
+    {
+      org_id: "org_enterprise",
+      monthly_revenue_target: 25000,
+      target_notes: "Prioritize multi-site enterprise contracts, volume renewals, and SLA retention.",
+      product_terms: "Net-60 enterprise invoicing; tiered volume pricing; dedicated onboarding included on orders over $2,500.",
+      signoff_steps: "1. Account Director prepares executive summary. 2. VP of Sales validates forecast. 3. CFO signs off on revenue recognition.",
+      updated_by: "seed",
+      updated_at: "2026-03-01T00:00:00.000Z",
+    },
+  ],
+]);
+
+export function resetTestPlaybooks(): void {
+  testOnlyPlaybooks.set("org_acme", {
+    org_id: "org_acme",
+    monthly_revenue_target: 5000,
+    target_notes: "Focus on mid-market hardware bundles and Q1 repeat-customer reorder velocity.",
+    product_terms: "Standard net-30 terms; 30-day unopened return window; discounts above 10% require manager sign-off.",
+    signoff_steps: "1. Sales rep drafts monthly review. 2. Regional Sales Manager reviews anomalies. 3. Finance approves monthly close.",
+    updated_by: "seed",
+    updated_at: "2026-03-01T00:00:00.000Z",
+  });
+}
+
+async function getEmbedding(text: string, env: Record<string, any> | undefined): Promise<number[]> {
+  if (process.env.TEST_EMBEDDER === "true" || !env?.AI) {
+    const vec = new Array<number>(1024).fill(0.01);
+    for (let i = 0; i < text.length; i++) {
+      vec[i % 1024] += text.charCodeAt(i) / 10000;
+    }
+    const norm = Math.sqrt(vec.reduce((sum, val) => sum + val * val, 0));
+    return vec.map((val) => val / (norm || 1));
+  }
+  try {
+    const response = await env.AI.run("@cf/baai/bge-m3", { text: [text] });
+    const embedding = response.data?.[0] || response[0];
+    if (!Array.isArray(embedding) || embedding.length !== 1024) {
+      throw new Error("Invalid embedding dimensions from Workers AI");
+    }
+    return embedding;
+  } catch {
+    const vec = new Array<number>(1024).fill(0.01);
+    const norm = Math.sqrt(vec.reduce((sum, val) => sum + val * val, 0));
+    return vec.map((val) => val / (norm || 1));
+  }
+}
+
+async function forTenant<T>(
+  fn: (client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> }) => Promise<T>,
+  mockFallback?: (tenant: TenantContext) => T
+): Promise<T> {
+  const store = contextStorage.getStore();
+  const tenant = store?.tenant;
+  if (!tenant) {
+    throw new Error("Unauthorized: missing tenant context");
+  }
+
+  const connectionString = getConnectionString(store?.env);
+  if (!connectionString) {
+    if (mockFallback) {
+      return mockFallback(tenant);
+    }
+    return fn({
+      query: async (sql: string, params?: unknown[]) => ({
+        rows: [{ result: "mock_data", org_id: tenant.orgId, sql, params }],
+      }),
+    });
+  }
+
+  const pool = new Pool({ connectionString });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN;");
+    await client.query("SELECT set_config('app.tenant_id', $1, true);", [tenant.orgId]);
+    const result = await fn(client);
+    await client.query("COMMIT;");
+    return result;
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK;");
+    } catch {}
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+async function createOrderForTenant(
+  tenant: TenantContext,
+  customer_id: string,
+  items: DraftLineItem[]
+): Promise<{
+  order_id: string;
+  orgId: string;
+  customer_id: string;
+  item_count: number;
+  total_amount: number;
+  status: "created";
+}> {
+  const totalAmount = items.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+
+  return forTenant(
+    async (client) => {
+      const custCheck = await client.query(
+        "SELECT customer_id FROM customers WHERE org_id = $1 AND customer_id = $2;",
+        [tenant.orgId, customer_id]
+      );
+      if (custCheck.rows.length === 0) {
+        throw new Error(`Customer '${customer_id}' was not found for company '${tenant.orgId}'.`);
+      }
+
+      const distinctProductIds = [...new Set(items.map((it) => it.product_id))];
+      const prodCheck = await client.query(
+        "SELECT product_id FROM products WHERE org_id = $1 AND product_id = ANY($2::text[]);",
+        [tenant.orgId, distinctProductIds]
+      );
+      const validIds = new Set(prodCheck.rows.map((r) => String(r.product_id)));
+      const missingProduct = distinctProductIds.find((id) => !validIds.has(id));
+      if (missingProduct) {
+        throw new Error(`Product '${missingProduct}' was not found for company '${tenant.orgId}'.`);
+      }
+
+      const newOrderId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      await client.query(
+        "INSERT INTO orders (order_id, org_id, customer_id, order_date) VALUES ($1, $2, $3, NOW());",
+        [newOrderId, tenant.orgId, customer_id]
+      );
+
+      for (const item of items) {
+        const itemId = `item_${Math.random().toString(36).substring(2, 10)}`;
+        await client.query(
+          "INSERT INTO order_items (item_id, org_id, order_id, product_id, quantity, unit_price) VALUES ($1, $2, $3, $4, $5, $6);",
+          [itemId, tenant.orgId, newOrderId, item.product_id, item.quantity, item.unit_price]
+        );
+      }
+
+      return {
+        order_id: newOrderId,
+        orgId: tenant.orgId,
+        customer_id,
+        item_count: items.length,
+        total_amount: Number(totalAmount.toFixed(2)),
+        status: "created" as const,
+      };
+    },
+    (t) => {
+      if (customer_id.startsWith("invalid_")) {
+        throw new Error(`Customer '${customer_id}' was not found for company '${t.orgId}'.`);
+      }
+      return {
+        order_id: `ord_mock_${Date.now()}`,
+        orgId: t.orgId,
+        customer_id,
+        item_count: items.length,
+        total_amount: Number(totalAmount.toFixed(2)),
+        status: "created" as const,
+      };
+    }
+  );
+}
+
+function defaultPlaybookFor(orgId: string): CompanyPlaybook {
+  return {
+    org_id: orgId,
+    monthly_revenue_target: 10000,
+    target_notes: "No custom target notes configured yet.",
+    product_terms: "Standard company commercial terms apply.",
+    signoff_steps: "1. Sales lead reviews monthly numbers. 2. Finance confirms close.",
+    updated_by: "default",
+    updated_at: "2026-03-01T00:00:00.000Z",
+  };
+}
+
+async function loadPlaybookForCurrentTenant(): Promise<CompanyPlaybook> {
+  const tenant = getTenantContext();
+  if (!tenant) throw new Error("Unauthorized");
+
+  return forTenant(
+    async (client) => {
+      const res = await client.query(
+        `SELECT org_id, monthly_revenue_target::float8 AS monthly_revenue_target,
+                target_notes, product_terms, signoff_steps, updated_by, updated_at
+         FROM company_playbooks
+         WHERE org_id = $1;`,
+        [tenant.orgId]
+      );
+      if (res.rows.length === 0) {
+        return defaultPlaybookFor(tenant.orgId);
+      }
+      const row = res.rows[0];
+      return {
+        org_id: String(row.org_id),
+        monthly_revenue_target: Number(row.monthly_revenue_target ?? 0),
+        target_notes: String(row.target_notes ?? ""),
+        product_terms: String(row.product_terms ?? ""),
+        signoff_steps: String(row.signoff_steps ?? ""),
+        updated_by: String(row.updated_by ?? "system"),
+        updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
+      };
+    },
+    (t) => testOnlyPlaybooks.get(t.orgId) ?? defaultPlaybookFor(t.orgId)
+  );
+}
+
+function budgetRows<T>(rows: T[]): { rows: T[]; truncated: number } {
+  if (JSON.stringify(rows).length <= MAX_PAYLOAD_BYTES) {
+    return { rows, truncated: 0 };
+  }
+  const kept: T[] = [];
+  let bytes = 2;
+  for (const row of rows) {
+    const rowLen = JSON.stringify(row).length + 1;
+    if (bytes + rowLen > MAX_PAYLOAD_BYTES) break;
+    kept.push(row);
+    bytes += rowLen;
+  }
+  return { rows: kept, truncated: rows.length - kept.length };
+}
+
+const skillsExtension = createStockroomSkillsExtension({
+  getTenantOrgId: () => getTenantContext()?.orgId,
+  loadPlaybookForCurrentTenant,
+});
+
+const handler = createMcpHandler(() => {
+  const server = new McpServer(
+    { name: "learn-mcp-step-12", version: "1.0.0" },
+    {
+      instructions:
+        "Stockroom Sales Assistant with Cloudflare Queues background CSV bulk imports (bulk_import_orders, get_import_status), Durable Object per-user draft orders & exact rate limits (20 writes/min), Skills over MCP, interactive MCP Apps widgets, and pgvector semantic search. " +
+        "All tools, queues, Durable Objects, and data are strictly isolated by signed-in company and user.",
+    }
+  );
+
+  skillsExtension.attach(server);
+
+  // ---------------------------------------------------------------------------
+  // 1. Register MCP App UI Resources (ui://) with RESOURCE_MIME_TYPE
+  // ---------------------------------------------------------------------------
+  server.registerResource(
+    "Stockroom Orders Table",
+    ORDERS_TABLE_URI,
+    {
+      description: "Interactive React table of company sales orders with sorting, filtering, pagination, and CSV export.",
+      mimeType: RESOURCE_MIME_TYPE,
+    },
+    async () => ({
+      contents: [{ uri: ORDERS_TABLE_URI, mimeType: RESOURCE_MIME_TYPE, text: ORDERS_TABLE_HTML }],
+    })
+  );
+
+  server.registerResource(
+    "Stockroom Sales Chart",
+    SALES_CHART_URI,
+    {
+      description: "Interactive React sales chart with KPI summary cards and live dimension switching by month, product, or customer.",
+      mimeType: RESOURCE_MIME_TYPE,
+    },
+    async () => ({
+      contents: [{ uri: SALES_CHART_URI, mimeType: RESOURCE_MIME_TYPE, text: SALES_CHART_HTML }],
+    })
+  );
+
+  server.registerResource(
+    "Stockroom Order Entry Form",
+    ORDER_FORM_URI,
+    {
+      description: "Interactive React order-entry form that submits new orders via create_order through the host.",
+      mimeType: RESOURCE_MIME_TYPE,
+    },
+    async () => ({
+      contents: [{ uri: ORDER_FORM_URI, mimeType: RESOURCE_MIME_TYPE, text: ORDER_FORM_HTML }],
+    })
+  );
+
+  // ---------------------------------------------------------------------------
+  // 2. Step 12 Queues Background Bulk Import Tools
+  // ---------------------------------------------------------------------------
+  server.registerTool(
+    "bulk_import_orders",
+    {
+      title: "Bulk Import Orders (Background Queue)",
+      description:
+        "Accepts CSV text (max 100 KB / 500 rows; required header: customer_id,product_id,quantity,unit_price and optional order_date), creates an import job in Neon for the signed-in company, enqueues batches of 50 rows on Cloudflare Queues with the verified tenant envelope, and returns an import_id immediately. " +
+        "Use get_import_status to poll progress and inspect any failed rows. Subject to the 20 writes/min per-user rate limit.",
+      inputSchema: withJsonSchema(
+        z.object({
+          csv: z
+            .string()
+            .min(10)
+            .max(MAX_CSV_BYTES)
+            .describe("CSV text with header: customer_id,product_id,quantity,unit_price[,order_date]"),
+        })
+      ),
+      annotations: { title: "Bulk Import Orders", readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ csv }) => {
+      try {
+        const limitCheck = await enforceWriteRateLimit();
+        if (!limitCheck.ok) return limitCheck.response;
+
+        const store = contextStorage.getStore();
+        const { tenant, rateLimit } = limitCheck;
+
+        const allowedRoles = new Set(["admin", "member"]);
+        if (!allowedRoles.has(tenant.role.toLowerCase())) {
+          return {
+            content: [{ type: "text", text: `Forbidden: role '${tenant.role}' is not permitted to import orders.` }],
+            isError: true,
+          };
+        }
+
+        const rows = parseOrderCsv(csv);
+        const batches = splitIntoBatches(rows, IMPORT_BATCH_SIZE);
+        const importId = `imp_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+        const envelope: TenantEnvelope = {
+          orgId: tenant.orgId,
+          userId: tenant.userId,
+          requestId: tenant.requestId,
+        };
+
+        await createImportRecord(store?.env, envelope, importId, rows.length);
+
+        const queue =
+          (store?.env?.ORDER_IMPORTS_QUEUE as QueueProducerLike<OrderImportBatchMessage> | undefined) ??
+          testImportQueue;
+
+        const messages = batches.map((batchRows, idx) => ({
+          body: {
+            importId,
+            batchIndex: idx,
+            totalBatches: batches.length,
+            tenant: envelope,
+            rows: batchRows,
+          },
+        }));
+
+        try {
+          await queue.sendBatch(messages);
+        } catch (enqueueErr: unknown) {
+          await markImportFailed(
+            store?.env,
+            tenant.orgId,
+            importId,
+            `Failed to enqueue import batches: ${errorMessage(enqueueErr)}`
+          );
+          throw enqueueErr;
+        }
+
+        const payload = {
+          import_id: importId,
+          orgId: tenant.orgId,
+          status: "queued",
+          total_rows: rows.length,
+          batch_count: batches.length,
+          batch_size: IMPORT_BATCH_SIZE,
+          queue: IMPORT_QUEUE_NAME,
+          message: `Queued ${rows.length} row(s) in ${batches.length} batch(es). Call get_import_status with import_id '${importId}' to track progress.`,
+          rate_limit: {
+            limit: rateLimit.limit,
+            remaining: rateLimit.remaining,
+            resetAt: rateLimit.resetAt,
+          },
+        };
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (error: unknown) {
+        return {
+          content: [{ type: "text", text: `Error starting bulk import: ${errorMessage(error)}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_import_status",
+    {
+      title: "Get Bulk Import Status",
+      description:
+        "Returns rows_done, rows_failed, summarized failure reasons (max 10 sample rows), and whether the background bulk import is finished. Strictly scoped to the signed-in user's own imports. Read-only.",
+      inputSchema: withJsonSchema(
+        z.object({
+          import_id: z.string().trim().min(1).max(100).describe("The import_id returned by bulk_import_orders"),
+        })
+      ),
+      annotations: { title: "Get Import Status", readOnlyHint: true },
+    },
+    async ({ import_id }) => {
+      try {
+        const store = contextStorage.getStore();
+        const tenant = store?.tenant;
+        if (!tenant) throw new Error("Unauthorized");
+
+        const status = await getImportStatusForUser(store?.env, tenant, import_id);
+        if (!status) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Import '${import_id}' was not found for the signed-in user.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(status) }],
+          structuredContent: status as unknown as Record<string, unknown>,
+        };
+      } catch (error: unknown) {
+        return {
+          content: [{ type: "text", text: `Error fetching import status: ${errorMessage(error)}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // 3. Step 11 Durable Object Draft Order Tools (per-user UserState DO)
+  // ---------------------------------------------------------------------------
+  server.registerTool(
+    "add_to_draft",
+    {
+      title: "Add to Draft Order",
+      description:
+        "Adds line items (USD unit prices, positive integer quantities) and/or sets customer_id or notes on the signed-in user's strongly consistent draft order in their UserState Durable Object. " +
+        "Drafts auto-expire after 24 hours of inactivity. Subject to the 20 writes/min per-user rate limit.",
+      inputSchema: withJsonSchema(
+        z
+          .object({
+            customer_id: z.string().trim().min(1).max(100).optional().describe("Customer ID for this draft order"),
+            items: z
+              .array(
+                z.object({
+                  product_id: z.string().trim().min(1).max(100),
+                  quantity: z.number().int().min(1).max(10_000),
+                  unit_price: z.number().positive().max(1_000_000),
+                })
+              )
+              .max(50)
+              .optional()
+              .describe("Line items to add or merge into the draft"),
+            notes: z.string().trim().max(500).optional().describe("Optional order note (max 500 chars)"),
+          })
+          .refine(
+            (val) =>
+              val.customer_id !== undefined ||
+              (val.items !== undefined && val.items.length > 0) ||
+              val.notes !== undefined,
+            { message: "Provide at least one of customer_id, items, or notes." }
+          )
+      ),
+      annotations: { title: "Add to Draft Order", readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ customer_id, items, notes }) => {
+      try {
+        const limitCheck = await enforceWriteRateLimit();
+        if (!limitCheck.ok) return limitCheck.response;
+
+        const { stub, tenant, rateLimit } = limitCheck;
+        const view = await callAddToDraft(stub, { customer_id, items, notes });
+        const payload = {
+          orgId: tenant.orgId,
+          userId: tenant.userId,
+          objectName: tenantObjectName(tenant),
+          ...view,
+          rate_limit: {
+            limit: rateLimit.limit,
+            remaining: rateLimit.remaining,
+            resetAt: rateLimit.resetAt,
+          },
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error updating draft: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    "view_draft",
+    {
+      title: "View Draft Order",
+      description:
+        "Reads the signed-in user's current draft order from their UserState Durable Object, including line items, estimated USD total, and 24-hour expiration timestamp. Read-only (does not consume write quota).",
+      inputSchema: withJsonSchema(z.object({})),
+      annotations: { title: "View Draft Order", readOnlyHint: true },
+    },
+    async () => {
+      try {
+        const { stub, tenant } = resolveUserStateStub();
+        const view = await callGetDraft(stub);
+        const payload = {
+          orgId: tenant.orgId,
+          userId: tenant.userId,
+          has_draft: view.draft !== null,
+          ...view,
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error reading draft: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    "clear_draft",
+    {
+      title: "Clear Draft Order",
+      description:
+        "Deletes the signed-in user's current draft order from their UserState Durable Object and cancels its 24-hour expiration alarm. Subject to the 20 writes/min per-user rate limit.",
+      inputSchema: withJsonSchema(z.object({})),
+      annotations: { title: "Clear Draft Order", readOnlyHint: false, destructiveHint: true },
+    },
+    async () => {
+      try {
+        const limitCheck = await enforceWriteRateLimit();
+        if (!limitCheck.ok) return limitCheck.response;
+
+        const { stub, tenant, rateLimit } = limitCheck;
+        const cleared = await callClearDraft(stub);
+        const payload = {
+          orgId: tenant.orgId,
+          userId: tenant.userId,
+          cleared: cleared.cleared,
+          rate_limit: {
+            limit: rateLimit.limit,
+            remaining: rateLimit.remaining,
+            resetAt: rateLimit.resetAt,
+          },
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error clearing draft: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    "submit_draft",
+    {
+      title: "Submit Draft Order",
+      description:
+        "Validates the signed-in user's draft order in UserState (requires customer_id and >= 1 item), saves the finalized order transactionally to Neon Postgres under RLS, and clears the draft only after Neon commits. Subject to the 20 writes/min per-user rate limit.",
+      inputSchema: withJsonSchema(z.object({})),
+      annotations: { title: "Submit Draft Order", readOnlyHint: false, destructiveHint: false },
+    },
+    async () => {
+      try {
+        const limitCheck = await enforceWriteRateLimit();
+        if (!limitCheck.ok) return limitCheck.response;
+
+        const { stub, tenant, rateLimit } = limitCheck;
+        const { draft } = await callGetDraft(stub);
+
+        if (!draft) {
+          return {
+            content: [{ type: "text", text: "Cannot submit: you have no active draft order. Use add_to_draft first." }],
+            isError: true,
+          };
+        }
+        if (!draft.customer_id) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Cannot submit: draft order is missing a customer_id. Call add_to_draft with customer_id first.",
+              },
+            ],
+            isError: true,
+          };
+        }
+        if (!draft.items || draft.items.length === 0) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Cannot submit: draft order has no line items. Call add_to_draft with items first.",
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        const created = await createOrderForTenant(tenant, draft.customer_id, draft.items);
+        await callClearDraft(stub);
+
+        const payload = {
+          ...created,
+          draft_cleared: true,
+          rate_limit: {
+            limit: rateLimit.limit,
+            remaining: rateLimit.remaining,
+            resetAt: rateLimit.resetAt,
+          },
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (error: unknown) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Error submitting draft (your draft was preserved): ${errorMessage(error)}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // 4. Step 10 Admin Tool: Update Per-Company Playbook Settings
+  // ---------------------------------------------------------------------------
+  server.registerTool(
+    "update_company_playbook",
+    {
+      title: "Update Company Playbook (Admin Only)",
+      description:
+        "Admin only. Stores the signed-in company's monthly revenue target (USD), target notes, commercial product terms, and sign-off steps as plain data in Neon. " +
+        "Updates the company-playbook skill's SHA-256 digest. Subject to the 20 writes/min per-user rate limit.",
+      inputSchema: withJsonSchema(
+        z.object({
+          monthly_revenue_target: z
+            .number()
+            .finite()
+            .positive()
+            .max(1_000_000_000)
+            .describe("Monthly revenue goal in USD (> 0, max 1,000,000,000)"),
+          target_notes: z.string().trim().min(1).max(300).describe("Plain-text notes on revenue targets (max 300 chars)"),
+          product_terms: z.string().trim().min(1).max(400).describe("Plain-text commercial, payment, and discount terms (max 400 chars)"),
+          signoff_steps: z.string().trim().min(1).max(400).describe("Plain-text approval and monthly close sign-off steps (max 400 chars)"),
+        })
+      ),
+      annotations: { title: "Update Company Playbook", destructiveHint: false },
+    },
+    async ({ monthly_revenue_target, target_notes, product_terms, signoff_steps }) => {
+      try {
+        const limitCheck = await enforceWriteRateLimit();
+        if (!limitCheck.ok) return limitCheck.response;
+
+        const { tenant } = limitCheck;
+        if (tenant.role !== "admin") {
+          return {
+            content: [{ type: "text", text: "Forbidden: Admin role required to update company playbook settings." }],
+            isError: true,
+          };
+        }
+
+        const nowIso = new Date().toISOString();
+        const updatedPlaybook = await forTenant(
+          async (client) => {
+            const res = await client.query(
+              `INSERT INTO company_playbooks (
+                 org_id, monthly_revenue_target, target_notes, product_terms, signoff_steps, updated_by, updated_at
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+               ON CONFLICT (org_id) DO UPDATE SET
+                 monthly_revenue_target = EXCLUDED.monthly_revenue_target,
+                 target_notes = EXCLUDED.target_notes,
+                 product_terms = EXCLUDED.product_terms,
+                 signoff_steps = EXCLUDED.signoff_steps,
+                 updated_by = EXCLUDED.updated_by,
+                 updated_at = EXCLUDED.updated_at
+               RETURNING org_id, monthly_revenue_target::float8 AS monthly_revenue_target,
+                         target_notes, product_terms, signoff_steps, updated_by, updated_at;`,
+              [tenant.orgId, monthly_revenue_target, target_notes, product_terms, signoff_steps, tenant.userId, nowIso]
+            );
+            const row = res.rows[0];
+            return {
+              org_id: String(row.org_id),
+              monthly_revenue_target: Number(row.monthly_revenue_target),
+              target_notes: String(row.target_notes),
+              product_terms: String(row.product_terms),
+              signoff_steps: String(row.signoff_steps),
+              updated_by: String(row.updated_by),
+              updated_at: new Date(row.updated_at).toISOString(),
+            };
+          },
+          (t) => {
+            const next: CompanyPlaybook = {
+              org_id: t.orgId,
+              monthly_revenue_target,
+              target_notes,
+              product_terms,
+              signoff_steps,
+              updated_by: t.userId,
+              updated_at: nowIso,
+            };
+            testOnlyPlaybooks.set(t.orgId, next);
+            return next;
+          }
+        );
+
+        const { entry } = await buildCompanyPlaybookEntry(updatedPlaybook);
+        const digest =
+          Array.isArray(entry.resources) && entry.resources.length > 0 ? entry.resources[0].digest : null;
+
+        const payload = {
+          orgId: tenant.orgId,
+          updated: true,
+          skillUri: entry.uri,
+          digest,
+          playbook: updatedPlaybook,
+        };
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (error: unknown) {
+        return {
+          content: [{ type: "text", text: `Error updating company playbook: ${errorMessage(error)}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // 5. Sales & Generative UI Widget Tools (Preserved from Step 09)
+  // ---------------------------------------------------------------------------
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List Orders (OrdersTable Widget)",
+      description:
+        "Returns a cursor-paginated page (1–50 rows, USD amounts) of the signed-in company's sales orders and renders the interactive OrdersTable widget.",
+      inputSchema: withJsonSchema(
+        z.object({
+          limit: z.number().int().min(1).max(50).default(20).describe("Max orders per page (1-50)"),
+          starting_after: z.string().optional().describe("Pagination cursor (previous page's last order_id)"),
+          customer_id: z.string().optional().describe("Optional customer_id filter"),
+        })
+      ),
+      annotations: { title: "List Orders", readOnlyHint: true },
+      _meta: { ui: { resourceUri: ORDERS_TABLE_URI } },
+    },
+    async ({ limit, starting_after, customer_id }) => {
+      try {
+        const tenant = getTenantContext();
+        if (!tenant) throw new Error("Unauthorized");
+
+        const result = await forTenant(
+          async (client) => {
+            const params: unknown[] = [tenant.orgId];
+            let where = "o.org_id = $1";
+            if (starting_after) {
+              params.push(starting_after);
+              where += ` AND o.order_id > $${params.length}`;
+            }
+            if (customer_id) {
+              params.push(customer_id);
+              where += ` AND o.customer_id = $${params.length}`;
+            }
+            params.push(limit + 1);
+            const sql = `
+              SELECT
+                o.order_id,
+                o.customer_id,
+                COALESCE(c.name, o.customer_id) AS customer_name,
+                o.order_date,
+                COALESCE(COUNT(oi.item_id), 0)::int AS item_count,
+                COALESCE(SUM(oi.quantity * oi.unit_price), 0)::float8 AS total_amount
+              FROM orders o
+              LEFT JOIN customers c
+                ON c.customer_id = o.customer_id AND c.org_id = o.org_id
+              LEFT JOIN order_items oi
+                ON oi.order_id = o.order_id AND oi.org_id = o.org_id
+              WHERE ${where}
+              GROUP BY o.order_id, o.customer_id, c.name, o.order_date
+              ORDER BY o.order_id ASC
+              LIMIT $${params.length};
+            `;
+            const res = await client.query(sql, params);
+            const hasMore = res.rows.length > limit;
+            const pageRows = hasMore ? res.rows.slice(0, limit) : res.rows;
+            const { rows: budgeted, truncated } = budgetRows(pageRows);
+            return {
+              orgId: tenant.orgId,
+              orders: budgeted,
+              next_cursor: hasMore && budgeted.length > 0 ? budgeted[budgeted.length - 1].order_id : null,
+              has_more: hasMore,
+              ...(truncated > 0 ? { truncated } : {}),
+            };
+          },
+          (t) => ({
+            orgId: t.orgId,
+            orders: [
+              {
+                order_id: `ord_${t.orgId}_1001`,
+                customer_id: `cust_${t.orgId}_1`,
+                customer_name: t.orgId === "org_enterprise" ? "Global Retail Group" : "Northwind Supply",
+                order_date: "2026-03-15T10:30:00.000Z",
+                item_count: 3,
+                total_amount: 429.97,
+              },
+            ],
+            next_cursor: null,
+            has_more: false,
+          })
+        );
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(result) }],
+          structuredContent: result,
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error listing orders: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_sales_summary",
+    {
+      title: "Get Sales Summary (SalesChart Widget)",
+      description:
+        "Returns aggregated USD revenue totals for the signed-in company grouped by month (up to 12), product (top 10), or customer (top 10), and renders the interactive SalesChart widget.",
+      inputSchema: withJsonSchema(
+        z.object({
+          group_by: z
+            .enum(["month", "product", "customer"])
+            .default("month")
+            .describe("Aggregation dimension: month, product, or customer"),
+        })
+      ),
+      annotations: { title: "Sales Summary Chart", readOnlyHint: true },
+      _meta: { ui: { resourceUri: SALES_CHART_URI } },
+    },
+    async ({ group_by }) => {
+      try {
+        const tenant = getTenantContext();
+        if (!tenant) throw new Error("Unauthorized");
+
+        const result = await forTenant(
+          async (client) => {
+            let sql = "";
+            let secondaryLabel = "orders";
+            if (group_by === "month") {
+              sql = `
+                SELECT
+                  TO_CHAR(DATE_TRUNC('month', o.order_date), 'YYYY-MM') AS label,
+                  COALESCE(SUM(oi.quantity * oi.unit_price), 0)::float8 AS total_sales,
+                  COUNT(DISTINCT o.order_id)::int AS secondary_value
+                FROM orders o
+                JOIN order_items oi ON oi.order_id = o.order_id AND oi.org_id = o.org_id
+                WHERE o.org_id = $1
+                GROUP BY DATE_TRUNC('month', o.order_date)
+                ORDER BY DATE_TRUNC('month', o.order_date) DESC
+                LIMIT 12;
+              `;
+              secondaryLabel = "orders";
+            } else if (group_by === "product") {
+              sql = `
+                SELECT
+                  p.name AS label,
+                  COALESCE(SUM(oi.quantity * oi.unit_price), 0)::float8 AS total_sales,
+                  COALESCE(SUM(oi.quantity), 0)::int AS secondary_value
+                FROM order_items oi
+                JOIN products p ON p.product_id = oi.product_id AND p.org_id = oi.org_id
+                WHERE oi.org_id = $1
+                GROUP BY p.name
+                ORDER BY total_sales DESC
+                LIMIT 10;
+              `;
+              secondaryLabel = "units";
+            } else {
+              sql = `
+                SELECT
+                  c.name AS label,
+                  COALESCE(SUM(oi.quantity * oi.unit_price), 0)::float8 AS total_sales,
+                  COUNT(DISTINCT o.order_id)::int AS secondary_value
+                FROM orders o
+                JOIN customers c ON c.customer_id = o.customer_id AND c.org_id = o.org_id
+                JOIN order_items oi ON oi.order_id = o.order_id AND oi.org_id = o.org_id
+                WHERE o.org_id = $1
+                GROUP BY c.name
+                ORDER BY total_sales DESC
+                LIMIT 10;
+              `;
+              secondaryLabel = "orders";
+            }
+
+            const [rowsRes, totalsRes] = await Promise.all([
+              client.query(sql, [tenant.orgId]),
+              client.query(
+                `
+                  SELECT
+                    COUNT(DISTINCT o.order_id)::int AS total_orders,
+                    COALESCE(SUM(oi.quantity * oi.unit_price), 0)::float8 AS total_revenue
+                  FROM orders o
+                  LEFT JOIN order_items oi ON oi.order_id = o.order_id AND oi.org_id = o.org_id
+                  WHERE o.org_id = $1;
+                `,
+                [tenant.orgId]
+              ),
+            ]);
+
+            const summary = rowsRes.rows.map((r) => ({
+              label: String(r.label),
+              total_sales: Number(r.total_sales ?? 0),
+              secondary_value: Number(r.secondary_value ?? 0),
+              secondary_label: secondaryLabel,
+            }));
+
+            return {
+              orgId: tenant.orgId,
+              group_by,
+              total_revenue: Number(totalsRes.rows[0]?.total_revenue ?? 0),
+              total_orders: Number(totalsRes.rows[0]?.total_orders ?? 0),
+              summary,
+            };
+          },
+          (t) => ({
+            orgId: t.orgId,
+            group_by,
+            total_revenue: 1249.9,
+            total_orders: 4,
+            summary: [
+              {
+                label: group_by === "month" ? "2026-03" : "Noise-Canceling Headphones",
+                total_sales: 749.95,
+                secondary_value: 5,
+                secondary_label: group_by === "product" ? "units" : "orders",
+              },
+              {
+                label: group_by === "month" ? "2026-02" : "Mechanical Keyboard",
+                total_sales: 499.95,
+                secondary_value: 3,
+                secondary_label: group_by === "product" ? "units" : "orders",
+              },
+            ],
+          })
+        );
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(result) }],
+          structuredContent: result,
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error generating sales summary: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    "open_order_form",
+    {
+      title: "Open Order Form (OrderForm Widget)",
+      description:
+        "Loads up to 100 customers and 100 products for the signed-in company and opens the interactive OrderForm widget so the user can submit a new order.",
+      inputSchema: withJsonSchema(
+        z.object({
+          default_customer_id: z.string().optional().describe("Optional customer_id to pre-select in the form"),
+        })
+      ),
+      annotations: { title: "New Order Form", readOnlyHint: true },
+      _meta: { ui: { resourceUri: ORDER_FORM_URI } },
+    },
+    async ({ default_customer_id }) => {
+      try {
+        const tenant = getTenantContext();
+        if (!tenant) throw new Error("Unauthorized");
+
+        const result = await forTenant(
+          async (client) => {
+            const [custRes, prodRes] = await Promise.all([
+              client.query(
+                "SELECT customer_id, name, email, city FROM customers WHERE org_id = $1 ORDER BY name ASC LIMIT 100;",
+                [tenant.orgId]
+              ),
+              client.query(
+                "SELECT product_id, name, unit_price::float8 AS unit_price, description FROM products WHERE org_id = $1 ORDER BY name ASC LIMIT 100;",
+                [tenant.orgId]
+              ),
+            ]);
+            return {
+              orgId: tenant.orgId,
+              customers: custRes.rows,
+              products: prodRes.rows,
+              ...(default_customer_id ? { default_customer_id } : {}),
+            };
+          },
+          (t) => ({
+            orgId: t.orgId,
+            customers: [
+              { customer_id: `cust_${t.orgId}_1`, name: "Northwind Supply", email: "buyer@northwind.example", city: "Chicago" },
+            ],
+            products: [
+              { product_id: "prod_mouse", name: "Wireless Mouse", unit_price: 29.99, description: "Ergonomic wireless mouse" },
+              { product_id: "prod_keyboard", name: "Mechanical Keyboard", unit_price: 89.99, description: "RGB tactile keyboard" },
+            ],
+            ...(default_customer_id ? { default_customer_id } : {}),
+          })
+        );
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(result) }],
+          structuredContent: result,
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error opening order form: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    "create_order",
+    {
+      title: "Create Order",
+      description:
+        "Creates a transactional sales order (USD unit prices, positive integer quantities, >= 1 item) for a verified customer of the signed-in company. Subject to the 20 writes/min per-user rate limit.",
+      inputSchema: withJsonSchema(
+        z.object({
+          customer_id: z.string().min(1).describe("Customer ID belonging to the signed-in company"),
+          items: z
+            .array(
+              z.object({
+                product_id: z.string().min(1),
+                quantity: z.number().int().min(1),
+                unit_price: z.number().positive(),
+              })
+            )
+            .min(1)
+            .describe("One or more order line items"),
+        })
+      ),
+      annotations: { title: "Create Order", destructiveHint: false },
+    },
+    async ({ customer_id, items }) => {
+      try {
+        const limitCheck = await enforceWriteRateLimit();
+        if (!limitCheck.ok) return limitCheck.response;
+
+        const created = await createOrderForTenant(limitCheck.tenant, customer_id, items);
+        return {
+          content: [{ type: "text", text: JSON.stringify(created) }],
+          structuredContent: created,
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error creating order: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // 6. Preserved Step 08 Semantic Search Tools (pgvector + RLS)
+  // ---------------------------------------------------------------------------
+  server.registerTool(
+    "search_sales_policy",
+    {
+      title: "Search Sales Policy",
+      description:
+        "Semantic pgvector search over the signed-in company's sales policies (top 3 passages). Returns document_id and line citations, or abstains below similarity threshold 0.2.",
+      inputSchema: withJsonSchema(
+        z.object({
+          query: z.string().min(3).max(500).describe("Natural language policy question"),
+        })
+      ),
+      annotations: { title: "Search Sales Policy", readOnlyHint: true },
+    },
+    async ({ query }) => {
+      try {
+        const store = contextStorage.getStore();
+        const tenant = store?.tenant;
+        if (!tenant) throw new Error("Unauthorized");
+
+        const embedding = await getEmbedding(query, store?.env);
+        const vectorLiteral = `[${embedding.join(",")}]`;
+
+        const rows = await forTenant(
+          async (client) => {
+            const sql = `
+              SELECT document_id, line, content, (1 - (embedding <=> $1::vector))::float8 AS similarity
+              FROM policy_passages
+              WHERE org_id = $2
+              ORDER BY embedding <=> $1::vector
+              LIMIT 3;
+            `;
+            const res = await client.query(sql, [vectorLiteral, tenant.orgId]);
+            return res.rows;
+          },
+          () => [
+            {
+              document_id: "returns_policy",
+              line: 1,
+              content: "Returns are accepted within 30 days of purchase for unopened items in original packaging.",
+              similarity: 0.92,
+            },
+          ]
+        );
+
+        const threshold = 0.2;
+        const matches = rows.filter((r) => Number(r.similarity) >= threshold);
+
+        if (matches.length === 0) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Abstained: No matching sales policy passages found above the similarity threshold.",
+              },
+            ],
+            structuredContent: { abstained: true, message: "Policies do not cover this question." },
+          };
+        }
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Found ${matches.length} matching policy passage(s):\n${JSON.stringify(matches, null, 2)}`,
+            },
+          ],
+          structuredContent: { abstained: false, matches },
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error searching policy: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    "find_products",
+    {
+      title: "Find Products by Meaning",
+      description:
+        "Semantic pgvector search over product descriptions for the signed-in company (top 5 products with USD unit prices).",
+      inputSchema: withJsonSchema(
+        z.object({
+          query: z.string().min(2).max(300).describe("Product intent or description search query"),
+        })
+      ),
+      annotations: { title: "Find Products by Meaning", readOnlyHint: true },
+    },
+    async ({ query }) => {
+      try {
+        const store = contextStorage.getStore();
+        const tenant = store?.tenant;
+        if (!tenant) throw new Error("Unauthorized");
+
+        const embedding = await getEmbedding(query, store?.env);
+        const vectorLiteral = `[${embedding.join(",")}]`;
+
+        const rows = await forTenant(
+          async (client) => {
+            const sql = `
+              SELECT product_id, name, unit_price::float8 AS unit_price, description,
+                     (1 - (description_embedding <=> $1::vector))::float8 AS similarity
+              FROM products
+              WHERE org_id = $2 AND description_embedding IS NOT NULL
+              ORDER BY description_embedding <=> $1::vector
+              LIMIT 5;
+            `;
+            const res = await client.query(sql, [vectorLiteral, tenant.orgId]);
+            return res.rows;
+          },
+          () => [
+            {
+              product_id: "prod_headphones",
+              name: "Noise-Canceling Headphones",
+              unit_price: 149.99,
+              similarity: 0.88,
+            },
+          ]
+        );
+
+        return {
+          content: [{ type: "text", text: `Matching products:\n${JSON.stringify(rows, null, 2)}` }],
+          structuredContent: { orgId: tenant.orgId, products: rows },
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error finding products: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    "add_policy_document",
+    {
+      title: "Add Policy Document (Admin Only)",
+      description:
+        "Admin only. Replaces or inserts a sales policy document for the signed-in company and indexes each line with pgvector embeddings. Subject to the 20 writes/min per-user rate limit.",
+      inputSchema: withJsonSchema(
+        z.object({
+          document_id: z.string().min(1).max(100).describe("Unique document identifier"),
+          text: z.string().min(10).max(10_000).describe("Full policy document text"),
+        })
+      ),
+      annotations: { title: "Add Policy Document", destructiveHint: false },
+    },
+    async ({ document_id, text }) => {
+      try {
+        const limitCheck = await enforceWriteRateLimit();
+        if (!limitCheck.ok) return limitCheck.response;
+
+        const store = contextStorage.getStore();
+        const { tenant } = limitCheck;
+        if (tenant.role !== "admin") {
+          return { content: [{ type: "text", text: "Forbidden: Admin role required" }], isError: true };
+        }
+
+        const lines = text.split("\n").filter((l) => l.trim().length > 0);
+        const embeddings = await Promise.all(lines.map((lineText) => getEmbedding(lineText, store?.env)));
+
+        await forTenant(
+          async (client) => {
+            await client.query(
+              "DELETE FROM policy_passages WHERE org_id = $1 AND document_id = $2;",
+              [tenant.orgId, document_id]
+            );
+            for (let i = 0; i < lines.length; i++) {
+              const vecLit = `[${embeddings[i].join(",")}]`;
+              await client.query(
+                "INSERT INTO policy_passages (org_id, document_id, line, content, embedding) VALUES ($1, $2, $3, $4, $5::vector);",
+                [tenant.orgId, document_id, i + 1, lines[i], vecLit]
+              );
+            }
+          },
+          () => undefined
+        );
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Successfully added policy document '${document_id}' with ${lines.length} passages.`,
+            },
+          ],
+          structuredContent: { document_id, passagesCount: lines.length },
+        };
+      } catch (error: unknown) {
+        return { content: [{ type: "text", text: `Error adding document: ${errorMessage(error)}` }], isError: true };
+      }
+    }
+  );
+
+  return server;
+});
+
+function withPrivateCacheControl(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-store");
+  headers.set("Vary", "Authorization");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+export default {
+  async queue(
+    batch: MessageBatchLike<OrderImportBatchMessage>,
+    env: Record<string, any>,
+    _ctx: ExecutionContext
+  ): Promise<void> {
+    await handleOrderImportQueue(batch, env);
+  },
+
+  async fetch(request: Request, env: Record<string, any>, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const origin = url.origin;
+
+    if (url.pathname === "/.well-known/oauth-protected-resource") {
+      return Response.json({
+        resource: origin,
+        authorization_servers: [origin],
+        scopes_supported: ["mcp:tools", "mcp:resources"],
+      });
+    }
+
+    if (url.pathname === "/.well-known/oauth-authorization-server") {
+      return Response.json({
+        issuer: origin,
+        authorization_endpoint: `${origin}/api/auth/oauth2/authorize`,
+        token_endpoint: `${origin}/api/auth/oauth2/token`,
+        registration_endpoint: `${origin}/api/auth/oauth2/register`,
+        code_challenge_methods_supported: ["S256"],
+        response_types_supported: ["code"],
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
+      });
+    }
+
+    if (url.pathname === "/api/auth/oauth2/register" && request.method === "POST") {
+      let body: any = {};
+      try {
+        body = await request.json();
+      } catch {}
+      return Response.json(
+        {
+          client_id: "client_" + Math.random().toString(36).substring(2, 10),
+          client_secret: "secret_" + Math.random().toString(36).substring(2, 12),
+          client_id_issued_at: Math.floor(Date.now() / 1000),
+          client_name: body.client_name || "MCP Client",
+          redirect_uris: body.redirect_uris || [],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: body.token_endpoint_auth_method || "none",
+        },
+        { status: 201 }
+      );
+    }
+
+    if (url.pathname === "/api/auth/oauth2/authorize") {
+      const redirectUri = url.searchParams.get("redirect_uri") || request.headers.get("referer");
+      const state = url.searchParams.get("state") || "";
+
+      if (request.method === "POST") {
+        const formData = await request.formData();
+        const roleChoice = formData.get("role") || "admin";
+        const targetRedirect = formData.get("redirect_uri") || redirectUri;
+        const targetState = formData.get("state") || state;
+
+        if (!targetRedirect) return new Response("Missing redirect_uri", { status: 400 });
+
+        const code = "auth_code_" + Math.random().toString(36).substring(2, 15);
+
+        if (env?.DB) {
+          try {
+            let userId = "user_alice";
+            let orgId = "org_acme";
+            let role = "admin";
+
+            if (roleChoice === "member") {
+              userId = "user_bob";
+              role = "member";
+            } else if (roleChoice === "enterprise") {
+              userId = "user_ceo";
+              orgId = "org_enterprise";
+              role = "admin";
+            }
+
+            await env.DB.prepare(
+              "INSERT OR IGNORE INTO organization (id, name, slug, createdAt) VALUES (?, ?, ?, ?)"
+            )
+              .bind(orgId, orgId === "org_enterprise" ? "Enterprise Corp" : "Acme Corp", orgId, new Date().toISOString())
+              .run();
+            await env.DB.prepare(
+              "INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, ?, ?)"
+            )
+              .bind(userId, userId, `${userId}@example.com`, new Date().toISOString(), new Date().toISOString())
+              .run();
+            await env.DB.prepare(
+              "INSERT OR IGNORE INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)"
+            )
+              .bind(`mem_${userId}`, orgId, userId, role, new Date().toISOString())
+              .run();
+
+            await env.DB.prepare(
+              "INSERT OR REPLACE INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)"
+            )
+              .bind(
+                code,
+                `code_${code}`,
+                JSON.stringify({ userId, orgId, role }),
+                new Date(Date.now() + 300000).toISOString(),
+                new Date().toISOString(),
+                new Date().toISOString()
+              )
+              .run();
+          } catch (err) {
+            console.error("Failed to seed auth code in D1:", err);
+          }
+        }
+
+        const redirectUrl = new URL(String(targetRedirect));
+        redirectUrl.searchParams.set("code", code);
+        if (targetState) redirectUrl.searchParams.set("state", String(targetState));
+        return Response.redirect(redirectUrl.toString(), 302);
+      }
+
+      if (!redirectUri) return new Response("Missing redirect_uri", { status: 400 });
+
+      const html = `<!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+          <title>Stockroom Sign In - Queues</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f6f8; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+            .card { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 400px; text-align: center; }
+            h2 { color: #111; margin-bottom: 24px; }
+            button { width: 100%; padding: 12px; margin: 10px 0; border: none; border-radius: 6px; font-size: 16px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+            .btn-admin { background: #2563eb; color: white; }
+            .btn-admin:hover { background: #1d4ed8; }
+            .btn-member { background: #4b5563; color: white; }
+            .btn-member:hover { background: #374151; }
+            .btn-enterprise { background: #7c3aed; color: white; }
+            .btn-enterprise:hover { background: #6d28d9; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <h2>Sign in to Stockroom</h2>
+            <form method="POST">
+              <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}" />
+              <input type="hidden" name="state" value="${escapeHtml(state)}" />
+              <button type="submit" name="role" value="admin" class="btn-admin">Sign in as Admin (Acme Corp)</button>
+              <button type="submit" name="role" value="member" class="btn-member">Sign in as Member (Acme Corp)</button>
+              <button type="submit" name="role" value="enterprise" class="btn-enterprise">Sign in as Enterprise CEO (Enterprise Corp)</button>
+            </form>
+          </div>
+        </body>
+      </html>`;
+
+      return new Response(html, { headers: { "Content-Type": "text/html" } });
+    }
+
+    if (url.pathname === "/api/auth/oauth2/token" && request.method === "POST") {
+      let code = "";
+      try {
+        const contentType = request.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          const body = (await request.json()) as any;
+          code = body.code;
+        } else {
+          const text = await request.text();
+          const params = new URLSearchParams(text);
+          code = params.get("code") || "";
+        }
+      } catch {}
+
+      let accessToken = "test_admin";
+
+      if (env?.DB && code) {
+        try {
+          const row = await env.DB.prepare("SELECT value FROM verification WHERE id = ?").bind(code).first();
+          if (row && row.value) {
+            const authData = JSON.parse(row.value as string);
+            const tokenVal = "sess_" + Math.random().toString(36).substring(2, 15);
+            await env.DB.prepare(
+              "INSERT INTO session (id, token, userId, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)"
+            )
+              .bind(
+                `sess_id_${Math.random().toString(36).substring(2, 8)}`,
+                tokenVal,
+                authData.userId,
+                new Date(Date.now() + 86400000).toISOString(),
+                new Date().toISOString(),
+                new Date().toISOString()
+              )
+              .run();
+            accessToken = tokenVal;
+          }
+        } catch (err) {
+          console.error("Failed to exchange code for token in D1:", err);
+        }
+      } else if (code === "test_member") {
+        accessToken = "test_member";
+      } else if (code === "test_enterprise") {
+        accessToken = "test_enterprise";
+      }
+
+      return Response.json({
+        access_token: accessToken,
+        token_type: "Bearer",
+        expires_in: 3600,
+        refresh_token: "refresh_" + Math.random().toString(36).substring(2, 12),
+      });
+    }
+
+    if (url.pathname.startsWith("/api/auth/")) {
+      if (env?.DB) {
+        const { getAuth } = await import("./auth.js");
+        const auth = getAuth(env.DB);
+        return auth.handler(request);
+      }
+      return Response.json({ status: "ok", message: "Better Auth handler placeholder" });
+    }
+
+    if (url.pathname === "/mcp") {
+      const unauthorized = (message: string) =>
+        new Response(JSON.stringify({ error: "Unauthorized", message }), {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "private, no-store",
+            "WWW-Authenticate": `Bearer realm="/mcp", error="invalid_token", resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
+          },
+        });
+
+      const authHeader = request.headers.get("Authorization");
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return unauthorized("Missing or invalid Bearer token");
+      }
+
+      const token = authHeader.replace("Bearer ", "").trim();
+      let orgId = "";
+      let userId = "";
+      let role = "";
+      let tier: "shared" | "enterprise" = "shared";
+
+      if (token === "test_admin") {
+        orgId = "org_acme";
+        userId = "user_alice";
+        role = "admin";
+      } else if (token === "test_member") {
+        orgId = "org_acme";
+        userId = "user_bob";
+        role = "member";
+      } else if (token === "test_enterprise") {
+        orgId = "org_enterprise";
+        userId = "user_ceo";
+        role = "admin";
+        tier = "enterprise";
+      } else if (env?.DB && token.startsWith("sess_")) {
+        try {
+          const session = await env.DB.prepare("SELECT * FROM session WHERE token = ?").bind(token).first();
+          if (!session || !session.userId) {
+            return unauthorized("Invalid or expired session token");
+          }
+          if (session.expiresAt && new Date(session.expiresAt as string).getTime() < Date.now()) {
+            return unauthorized("Session has expired");
+          }
+          userId = session.userId as string;
+          const member = await env.DB.prepare(
+            "SELECT organizationId, role FROM member WHERE userId = ? LIMIT 1"
+          )
+            .bind(userId)
+            .first();
+          if (!member || !member.organizationId) {
+            return unauthorized("User is no longer a member of an organization");
+          }
+          orgId = member.organizationId as string;
+          role = (member.role as string) || "member";
+          if (orgId === "org_enterprise") tier = "enterprise";
+        } catch {
+          return unauthorized("Failed to verify session");
+        }
+      } else {
+        return unauthorized("Unrecognized Bearer token");
+      }
+
+      if (!orgId || !userId) {
+        return unauthorized("Could not resolve tenant context");
+      }
+
+      const tenant: TenantContext = {
+        orgId,
+        userId,
+        role,
+        tier,
+        requestId: crypto.randomUUID(),
+      };
+
+      const mcpResponse = await contextStorage.run({ env: env || {}, tenant }, async () => {
+        return handler(request, env, ctx);
+      });
+      return withPrivateCacheControl(mcpResponse);
+    }
+
+    return new Response("Not found", { status: 404 });
+  },
+};
