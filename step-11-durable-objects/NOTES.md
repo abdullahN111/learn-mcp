@@ -2,6 +2,8 @@ https://learn-mcp-step-11.abddev.workers.dev/mcp
 
 Done when `learn-mcp-step-11` is deployed on Cloudflare Workers with a `UserState` Durable Object (`new_sqlite_classes`) keyed by verified `org:<orgId>:user:<userId>`, supporting multi-call draft orders (`add_to_draft`, `view_draft`, `clear_draft`, `submit_draft` saving to Neon and clearing only after commit), an exact 20 writes/minute per-user sliding-window rate limit enforced on every write tool, a 24-hour inactivity cleanup alarm, all Step 08–10 tools/widgets/skills intact, and all concurrency, alarm, and cross-tenant tests passing.
 
+By the end I want to understand how a stateless `/mcp` handler delegates strongly consistent per-user state (draft orders, exact sliding-window rate limits, and 24-hour cleanup alarms) to Cloudflare Durable Objects named strictly from verified `(orgId, userId)`.
+
 # Step 11 Notes: Per-User State with Durable Objects
 
 ## Live Endpoints
@@ -63,7 +65,9 @@ Done when `learn-mcp-step-11` is deployed on Cloudflare Workers with a `UserStat
 3. **Cross-Tenant Isolation Check:**
    - Sign in as **Enterprise CEO (Enterprise Corp)** and ask: `"View my draft order"` → confirms Enterprise sees its own separate Durable Object (`has_draft: false`), completely isolated from Acme Corp.
 
+- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+
 ## Reflection
-- **What I learned**: How Cloudflare Durable Objects give a stateless MCP Worker strongly consistent, per-user state (`org:<orgId>:user:<userId>`) for multi-step drafts, exact sliding-window rate limits, and 24-hour alarm cleanup without storing ephemeral state in Neon or Worker memory.
-- **What was hard and how I got past it**: Ensuring the real `UserState` class works both with Cloudflare's SQLite-backed Durable Objects (`new_sqlite_classes`) and in Node Vitest without `cloudflare:workers` import failures, while strictly serializing 25 simultaneous `Promise.all` calls; solved by coding `UserState` against a minimal `UserStateStorage` interface with an internal promise-queue mutex and an in-memory test namespace harness.
-- **What I will learn next on my own**: Offloading bulk CSV order imports to asynchronous Cloudflare Queues with idempotent consumers and dead-letter queues in Step 12.
+- **Learned:** How Cloudflare Durable Objects give a stateless MCP Worker strongly consistent, per-user state (`org:<orgId>:user:<userId>`) for multi-step drafts, exact sliding-window rate limits, and 24-hour alarm cleanup without storing ephemeral state in Neon or Worker memory.
+- **Hard:** Ensuring the real `UserState` class works both with Cloudflare's SQLite-backed Durable Objects (`new_sqlite_classes`) and in Node Vitest without `cloudflare:workers` import failures, while strictly serializing 25 simultaneous `Promise.all` calls; solved by coding `UserState` against a minimal `UserStateStorage` interface with an internal promise-queue mutex and an in-memory test namespace harness.
+- **Next on my own:** Offloading bulk CSV order imports to asynchronous Cloudflare Queues with idempotent consumers and dead-letter queues in Step 12.
