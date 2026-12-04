@@ -1,0 +1,22 @@
+{
+  "questions": [
+    {
+      "query": "What is our return policy for opened items?",
+      "expected_document": "returns_policy",
+      "expected_line": 2,
+      "should_abstain": false
+    },
+    {
+      "query": "Can we give a 15% discount to new customers?",
+      "expected_document": "discount_policy",
+      "expected_line": 1,
+      "should_abstain": false
+    },
+    {
+      "query": "What is the capital of France?",
+      "expected_document": null,
+      "expected_line": null,
+      "should_abstain": true
+    }
+  ]
+}
