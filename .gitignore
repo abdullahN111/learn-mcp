@@ -17,3 +17,7 @@ coverage/
 
 # OS and editor clutter
 .DS_Store
+
+# Local testing prompts scratch file
+prompts.md
+
