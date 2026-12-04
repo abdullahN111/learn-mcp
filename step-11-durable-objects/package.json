@@ -1,0 +1,37 @@
+{
+  "name": "learn-mcp-step-11",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:widgets": "node scripts/build-widgets.mjs",
+    "dev": "npm run build:widgets && wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build:widgets && vitest run",
+    "deploy": "npm run build:widgets && wrangler deploy",
+    "db:seed": "node scripts/seed-pgvector.js",
+    "db:seed:demo": "node scripts/seed-demo-sales.js",
+    "db:migrate:step10": "node scripts/migrate-step10.js"
+  },
+  "dependencies": {
+    "agents": "^0.34.0",
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@modelcontextprotocol/sdk": "^1.6.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@neondatabase/serverless": "^0.10.4",
+    "better-auth": "1.1.0",
+    "dotenv": "^16.4.7",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250109.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8",
+    "wrangler": "^3.107.0"
+  }
+}
