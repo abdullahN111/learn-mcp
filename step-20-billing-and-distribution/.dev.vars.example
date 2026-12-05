@@ -1,0 +1,15 @@
+# Copy this file to .dev.vars (never commit .dev.vars)
+DATABASE_URL=postgresql://app_user:password@ep-pooler.neon.tech/neondb?sslmode=require
+DIRECT_DATABASE_URL=postgresql://neondb_owner:password@ep-direct.neon.tech/neondb?sslmode=require
+BETTER_AUTH_SECRET=replace-with-32-plus-char-random-secret
+REQUEST_STATE_SECRET=optional-separate-32-plus-char-hmac-secret
+
+# Stripe TEST MODE keys only (never use sk_live_ in bootcamp)
+STRIPE_SECRET_KEY=sk_test_replace_me
+STRIPE_WEBHOOK_SECRET=whsec_replace_me
+STRIPE_PRICE_ID_PRO=price_test_pro_optional
+STRIPE_PRICE_ID_TEAM=price_test_team_replace_me
+
+# Optional paid eval runner settings
+# ANTHROPIC_API_KEY=sk-ant-replace-me
+# EVAL_SERVER_URL=https://learn-mcp-step-20.abddev.workers.dev/mcp

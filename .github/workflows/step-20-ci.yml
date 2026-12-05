@@ -1,0 +1,49 @@
+name: Step 20 CI — Billing Attack Suite, Tests, Evals & Architecture Gate
+
+on:
+  push:
+    paths:
+      - "step-20-billing-and-distribution/**"
+      - ".github/workflows/step-20-ci.yml"
+  pull_request:
+    paths:
+      - "step-20-billing-and-distribution/**"
+      - ".github/workflows/step-20-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  verify-step-20:
+    name: Typecheck, Vitest (Billing Attacks + Isolation + Dashboard), Evals & Architecture Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-20-billing-and-distribution
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: step-20-billing-and-distribution/package-lock.json
+
+      - name: Install pinned dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest suite (including all 6 Step 20 billing attack tests)
+        run: npm test
+
+      - name: Run 30-prompt core evals (offline schema audit)
+        run: npm run evals -- --offline --no-network
+
+      - name: Run 20-prompt Generative UI dashboard evals (offline schema audit)
+        run: npm run evals:dashboard -- --offline --no-network
+
+      - name: Enforce ARCHITECTURE.md boundaries
+        run: bash scripts/check-architecture.sh
