@@ -1,0 +1,49 @@
+name: Step 19 CI — Generative UI Dashboard Tests, Evals & Architecture Gate
+
+on:
+  push:
+    paths:
+      - "step-19-generative-ui-dashboard/**"
+      - ".github/workflows/step-19-ci.yml"
+  pull_request:
+    paths:
+      - "step-19-generative-ui-dashboard/**"
+      - ".github/workflows/step-19-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  verify-step-19:
+    name: Typecheck, Vitest (Dashboard + Isolation + Security), 50-Prompt Evals & Architecture Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-19-generative-ui-dashboard
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+
+      - name: Install pinned dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest suite (unit, MCP integration, Generative UI dashboard, cross-tenant isolation)
+        run: npm test
+
+      - name: Run 30-prompt core evals (offline schema audit)
+        run: npm run evals -- --offline --no-network
+
+      - name: Run 20-prompt Generative UI dashboard evals (offline schema & widget audit)
+        run: npm run evals:dashboard -- --offline --no-network
+
+      - name: Enforce ARCHITECTURE.md boundaries
+        run: bash scripts/check-architecture.sh

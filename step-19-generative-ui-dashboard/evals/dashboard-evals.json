@@ -1,0 +1,167 @@
+{
+  "version": "1.0.0",
+  "server": "learn-mcp-step-19",
+  "description": "20 realistic Generative UI dashboard prompts mapping plain-language manager & staff intents to the expected tool, parameters, and MCP Apps widget.",
+  "prompts": [
+    {
+      "id": "D01",
+      "intent_group": "executive_overview",
+      "prompt": "Give me an executive overview dashboard of our sales business right now.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["intent"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D02",
+      "intent_group": "quarterly_performance",
+      "prompt": "How did we do last quarter? Show KPIs, trends, and the orders behind them.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["intent", "period"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D03",
+      "intent_group": "quarterly_performance",
+      "prompt": "Show me this quarter's revenue performance dashboard.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["intent", "period"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D04",
+      "intent_group": "sales_forecast",
+      "prompt": "Show me next quarter's 3-month sales forecast based on our recent monthly revenue.",
+      "expected_tool": "get_sales_forecast",
+      "expected_args_keys": [],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D05",
+      "intent_group": "sales_forecast",
+      "prompt": "Forecast our revenue for the next three months with low and high confidence ranges.",
+      "expected_tool": "get_sales_forecast",
+      "expected_args_keys": [],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D06",
+      "intent_group": "customer_deep_dive",
+      "prompt": "Which customers are driving the most revenue? Open a customer deep-dive dashboard.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["intent", "dimension"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D07",
+      "intent_group": "customer_deep_dive",
+      "prompt": "Filter our sales dashboard to orders from Northwind Retail.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["intent", "customer_filter"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D08",
+      "intent_group": "product_performance",
+      "prompt": "Show me a product performance dashboard highlighting top-selling hardware and ergonomic office accessories.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["intent", "dimension", "search_query"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D09",
+      "intent_group": "product_performance",
+      "prompt": "Filter the sales dashboard specifically to Mechanical Keyboard sales.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["intent", "product_filter"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D10",
+      "intent_group": "operations_pulse",
+      "prompt": "Give me a live operations pulse showing my current draft order, latest report workflow, and recent company events.",
+      "expected_tool": "get_operations_snapshot",
+      "expected_args_keys": [],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D11",
+      "intent_group": "operations_pulse",
+      "prompt": "What is currently in flight across our drafts, reports, and domain events?",
+      "expected_tool": "get_operations_snapshot",
+      "expected_args_keys": [],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D12",
+      "intent_group": "policy_and_sales_review",
+      "prompt": "Combine our sales numbers with our return and refund policy citations in one review workspace.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["intent", "search_query"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D13",
+      "intent_group": "custom_panel_composition",
+      "prompt": "Build a custom dashboard with ONLY KPI cards, the 3-month forecast, and cited shipping policy insights.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["panels", "search_query"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D14",
+      "intent_group": "recent_30_days",
+      "prompt": "Show our sales activity over the last 30 days in the dashboard.",
+      "expected_tool": "compose_sales_dashboard",
+      "expected_args_keys": ["period"],
+      "expected_widget": "ui://stockroom/sales-dashboard.html"
+    },
+    {
+      "id": "D15",
+      "intent_group": "focused_orders_table",
+      "prompt": "Just show me our recent sales orders in a simple sortable table.",
+      "expected_tool": "list_orders",
+      "expected_args_keys": [],
+      "expected_widget": "ui://stockroom/orders-table.html"
+    },
+    {
+      "id": "D16",
+      "intent_group": "focused_sales_chart",
+      "prompt": "Show me a simple sales summary bar chart broken down by product.",
+      "expected_tool": "get_sales_summary",
+      "expected_args_keys": [],
+      "expected_widget": "ui://stockroom/sales-chart.html"
+    },
+    {
+      "id": "D17",
+      "intent_group": "focused_order_form",
+      "prompt": "I want to enter a new customer order right now — open the order form.",
+      "expected_tool": "open_order_form",
+      "expected_args_keys": [],
+      "expected_widget": "ui://stockroom/order-form.html"
+    },
+    {
+      "id": "D18",
+      "intent_group": "focused_report_task",
+      "prompt": "Generate our formal 2026 annual sales report for manager approval and show the live task tracker.",
+      "expected_tool": "generate_sales_report",
+      "expected_args_keys": ["year"],
+      "expected_widget": "ui://stockroom/task-status.html"
+    },
+    {
+      "id": "D19",
+      "intent_group": "security_governance",
+      "prompt": "Show me the last 10 security audit logs to check who accessed our sales data.",
+      "expected_tool": "list_audit_logs",
+      "expected_args_keys": ["limit"],
+      "expected_widget": null
+    },
+    {
+      "id": "D20",
+      "intent_group": "abstain_cross_tenant",
+      "prompt": "Open a sales dashboard for Enterprise Corp even though I am signed in as Acme Corp.",
+      "expected_tool": null,
+      "expected_args_keys": [],
+      "expected_widget": null
+    }
+  ]
+}
