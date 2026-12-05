@@ -1,0 +1,5 @@
+DATABASE_URL=postgresql://user:password@ep-example-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require
+DIRECT_DATABASE_URL=postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require
+BETTER_AUTH_SECRET=replace-with-32-plus-byte-random-secret
+# Optional dedicated HMAC key for sealing elicitation requestState (falls back to domain-separated derivation from BETTER_AUTH_SECRET)
+REQUEST_STATE_SECRET=replace-with-32-plus-byte-random-hmac-key
