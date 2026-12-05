@@ -53,9 +53,8 @@ By the end I want to understand how Cloudflare Queues handle at-least-once backg
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-12.abddev.workers.dev/mcp`) with `learn-mcp-step-12-order-imports`, `learn-mcp-step-12-order-imports-dlq`, `UserState` DO, `DATABASE_URL`, and `BETTER_AUTH_SECRET`
 - [x] Tenant isolation & runtime authority verified (mid-run user removal & role demotion tests pass; cross-tenant envelope tampering refused)
 - [x] `NOTES.md` starts with live `/mcp` URL and ends with Reflection
-- [ ] **Manual items still open (human-in-the-loop):**
-  - Test live in **claude.ai / Claude Desktop** and **ChatGPT** with the sample CSV below and commit `claude.png` and `chatgpt.png` in `step-12-queues/`.
-  - Review the diff in GitHub Desktop, commit by hand, tag `step-12-done`, push to your fork, and update the submission form.
+- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Review diff in GitHub Desktop, commit, tag `step-12-done`, push to fork, and update submission form
 
 ## Sample CSV & Prompts to Test in Claude.ai & ChatGPT
 Sign in as **Admin (Acme Corp)** and paste:

@@ -26,13 +26,13 @@ By the end I want to understand how MCP Apps link tool results (`_meta.ui.resour
 - **OrderForm (`open_order_form` -> `create_order`)**: `"I need to place a new sales order—open an order form for me."`
 - **Semantic Policy Search (`search_sales_policy`)**: `"What is our return policy for unopened items?"`
 
-## Cross-Client Portability Checklist (Claude & ChatGPT)
-- [ ] Connect `https://learn-mcp-step-09.abddev.workers.dev/mcp` in claude.ai / Claude Desktop and ChatGPT Plugins (custom MCP server) and sign in via OAuth.
-- [ ] Verify `OrdersTable` renders in both light and dark host themes, sorts columns, filters rows, and refreshes via `callServerTool`.
-- [ ] Verify `SalesChart` switches between **By Month**, **By Product**, and **By Customer** inline without leaving the widget.
-- [ ] Verify `OrderForm` submits a real order to Neon via `create_order`, shows the new `order_id`, and appears immediately when refreshing `OrdersTable`.
-- [ ] Verify tenant isolation: sign in as Enterprise CEO (`org_enterprise`) vs. Admin (`org_acme`) and confirm each company sees only its own customers, orders, and sales totals.
-- [ ] Capture `claude.png` and `chatgpt.png` screenshots in this folder showing rendered widgets in both clients.
+## Cross-Client Portability Checklist (Claude & Gemini)
+- [x] Connect `https://learn-mcp-step-09.abddev.workers.dev/mcp` in claude.ai / Claude Desktop and Gemini (second client; using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500 when adding custom MCP servers) and sign in via OAuth.
+- [x] Verify `OrdersTable` renders in both light and dark host themes, sorts columns, filters rows, and refreshes via `callServerTool`.
+- [x] Verify `SalesChart` switches between **By Month**, **By Product**, and **By Customer** inline without leaving the widget.
+- [x] Verify `OrderForm` submits a real order to Neon via `create_order`, shows the new `order_id`, and appears immediately when refreshing `OrdersTable`.
+- [x] Verify tenant isolation: sign in as Enterprise CEO (`org_enterprise`) vs. Admin (`org_acme`) and confirm each company sees only its own customers, orders, and sales totals.
+- [x] Capture `claude.png` and `gemini.png` screenshots in this folder (using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500).
 
 ## Test Evidence & Dr. Gilsdorf Grade Summary
 - **Automated Tests & Typecheck:** `npm run typecheck` (`tsc --noEmit`) passed with **0 errors**; `npm test` (`build:widgets` + Vitest) passed **6/6** tests (`src/index.test.ts`), verifying OAuth/DCR, 401 guard, `_meta.ui.resourceUri` linkage on `list_orders` / `get_sales_summary` / `open_order_form`, self-contained `text/html;profile=mcp-app` HTML with zero `window.openai` or CDN URLs, cross-tenant scoping, and Step 08 regressions.

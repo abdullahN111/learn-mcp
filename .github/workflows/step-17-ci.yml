@@ -1,0 +1,46 @@
+name: Step 17 CI — Tests, Evals & Architecture Check
+
+on:
+  push:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-ci.yml"
+  pull_request:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  verify-step-17:
+    name: Typecheck, Unit/Integration/Isolation Tests, Offline Evals & Architecture Gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest suite (unit, MCP integration, cross-tenant isolation, observability)
+        run: npm test
+
+      - name: Run offline 30-prompt eval schema & tenant-safety audit
+        run: npm run evals -- --offline --no-network
+
+      - name: Enforce ARCHITECTURE.md boundaries
+        run: bash scripts/check-architecture.sh

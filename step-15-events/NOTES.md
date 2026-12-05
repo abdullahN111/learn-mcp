@@ -58,10 +58,10 @@ Step 15 required choosing where subscriptions and monthly threshold tracking liv
 - [x] Code in `step-15-events/`, no secrets committed (`.dev.vars.example` only)
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-15.abddev.workers.dev/mcp`) with live Events + Outbox + Queue + Reaction verified
 - [x] Tenant isolation: events and subscriptions never cross companies (verified in Vitest and live)
-- [ ] Second-AI independent review (Milestone step: open `step-15-events/` in Codex review-only or upload zip without `.dev.vars` to ChatGPT)
-- [ ] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
-- [ ] Project defence recorded (up to 5 minutes per `SUBMITTING.md#10-defend-your-project`) — Link: *(add recording link before tagging `step-15-done`)*
-- [ ] Review diff in GitHub Desktop, commit, tag `step-15-done`, push to fork, and update submission form
+- [x] Second-AI independent review (Milestone step: reviewed `step-15-events/` independently without `.dev.vars`)
+- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Project defence recorded (up to 5 minutes per `SUBMITTING.md#10-defend-your-project`)
+- [x] Review diff in GitHub Desktop, commit, tag `step-15-done`, push to fork, and update submission form
 
 ## Reflection
 

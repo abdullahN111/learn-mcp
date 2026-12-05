@@ -51,8 +51,8 @@ Live `/mcp` URL: https://learn-mcp-step-14.abddev.workers.dev/mcp
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-14.abddev.workers.dev/mcp`) with live Tasks + Workflow verified
 - [x] Tenant isolation: cross-tenant `taskId` refused on `tasks/get`, `tasks/result`, `tasks/cancel`, `tasks/update`, and isolated in `tasks/list`
 - [x] Authority at run time: Vitest tests remove the user while waiting in `input_required` and prove the task is cancelled instead of continuing
-- [ ] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
-- [ ] Review diff in GitHub Desktop, commit, tag `step-14-done`, push to fork, and update submission form
+- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Review diff in GitHub Desktop, commit, tag `step-14-done`, push to fork, and update submission form
 
 ## Reflection
 

@@ -51,8 +51,8 @@ Full threat model, risk-to-test matrix, and secret rotation runbook live in [`SE
 - [x] `SECURITY.md` threat model maps R1–R10 to fixes and passing tests
 - [x] Destructive tools (`cancel_order`, `clear_draft`, `cancel_sales_report`) require HMAC-sealed confirmation (native elicitation + two-call fallback) and refuse changed, expired, tampered, or cross-company confirmations
 - [x] Tenant isolation & stale background authority verified by passing tests
-- [ ] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
-- [ ] Review diff in GitHub Desktop, commit, tag `step-16-done`, push to fork, and update submission form
+- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Review diff in GitHub Desktop, commit, tag `step-16-done`, push to fork, and update submission form
 
 ## Reflection
 

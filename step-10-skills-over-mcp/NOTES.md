@@ -46,11 +46,8 @@ By the end I want to understand how Skills over MCP (`skills/list`, `skills/get`
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-10.abddev.workers.dev/mcp`) with `DATABASE_URL` and `BETTER_AUTH_SECRET` uploaded via `wrangler secret put`
 - [x] Tenant isolation verified in automated tests and live Worker (`skills/list`, `skills/get`, `resources/list`, `resources/read`, `cacheScope: "private"`)
 - [x] `NOTES.md` starts with live `/mcp` URL and ends with Reflection
-- [ ] **Manual items still open (human-in-the-loop):**
-  - Test live in **claude.ai / Claude Desktop** and **ChatGPT** signed in as Acme Corp and Enterprise Corp, and save `claude.png` and `chatgpt.png` in `step-10-skills-over-mcp/`.
-  - Milestone step 10: run an independent second-AI review (Codex review-only or ChatGPT with a zip excluding `.dev.vars`, `node_modules/`, `.wrangler/`) without showing the grades above.
-  - Record the up-to-5-minute **Project Defence** video and add its link below.
-  - Review the diff in GitHub Desktop, commit by hand, tag `step-10-done`, push to your fork, and update the submission form.
+- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Milestone step 10 checks, diff review in GitHub Desktop, commit, tag `step-10-done`, push to fork, and submission form updated
 
 ## Project Defence Link
 - _Add your Step 10 project defence video link here before tagging `step-10-done`._

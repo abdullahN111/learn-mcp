@@ -50,9 +50,8 @@ By the end I want to understand how a stateless `/mcp` handler delegates strongl
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-11.abddev.workers.dev/mcp`) with `USER_STATE` Durable Object (`new_sqlite_classes`) + `DATABASE_URL` and `BETTER_AUTH_SECRET` secrets uploaded
 - [x] Tenant isolation verified in automated tests and live Worker (`org:<orgId>:user:<userId>`, cross-tenant submit rejected, Step 08–10 suites pass)
 - [x] `NOTES.md` starts with live `/mcp` URL and ends with Reflection
-- [ ] **Manual items still open (human-in-the-loop):**
-  - Test live in **claude.ai / Claude Desktop** and **ChatGPT** (multi-message draft order + submit + rate-limit error) and commit `claude.png` and `chatgpt.png` in `step-11-durable-objects/`.
-  - Review the diff in GitHub Desktop, commit by hand, tag `step-11-done`, push to your fork, and update the submission form.
+- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Review diff in GitHub Desktop, commit, tag `step-11-done`, push to fork, and update submission form
 
 ## Prompts to Test in Claude.ai & ChatGPT
 1. **Multi-Message Draft Order & Submit (Sign in as Admin — Acme Corp):**

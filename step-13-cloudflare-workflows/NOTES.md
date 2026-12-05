@@ -55,8 +55,8 @@ Live `/mcp` URL: https://learn-mcp-step-13.abddev.workers.dev/mcp
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-13.abddev.workers.dev/mcp`) with live Workflow verified
 - [x] Tenant isolation: every Workflow run carries `TenantEnvelope`, status/approval tools refuse other companies
 - [x] Authority at run time: Vitest test demotes approver between approval and publish and verifies report is refused (`published_at: null`)
-- [ ] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
-- [ ] Review diff in GitHub Desktop, commit, tag `step-13-done`, push to fork, and update submission form
+- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Review diff in GitHub Desktop, commit, tag `step-13-done`, push to fork, and update submission form
 
 ## Reflection
 
