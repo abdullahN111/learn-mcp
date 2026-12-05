@@ -1,0 +1,10 @@
+[
+  { "id": "R01", "org": "org_acme", "query": "How long do we have to report crushed cartons or damaged pallets for full credit?", "expect_abstain": false, "expect_doc": "Pacific Hardware Supplier Agreement" },
+  { "id": "R02", "org": "org_acme", "query": "What is the lead time and defective adhesive label replacement window?", "expect_abstain": false, "expect_doc": "Midwest Packaging Terms 2026" },
+  { "id": "R03", "org": "org_acme", "query": "What warranty covers our wireless 2D barcode scanners and RMA window?", "expect_abstain": false, "expect_doc": "Apex Barcode & POS Warranty" },
+  { "id": "R04", "org": "org_acme", "query": "When does a warehouse damage write-off require manager confirmation?", "expect_abstain": false, "expect_doc": "Acme Warehouse Receiving SOP" },
+  { "id": "R05", "org": "org_acme", "query": "Do we get free shipping on European aviation turbine parts?", "expect_abstain": true, "expect_doc": null },
+  { "id": "R06", "org": "org_acme", "query": "What is Nordic Cold-Chain cryogenic sensor courier replacement SLA?", "expect_abstain": true, "expect_doc": null },
+  { "id": "R07", "org": "org_enterprise", "query": "What is Nordic Cold-Chain cryogenic sensor courier replacement SLA?", "expect_abstain": false, "expect_doc": "Nordic Cold-Chain Enterprise MSA" },
+  { "id": "R08", "org": "org_enterprise", "query": "What is Midwest Packaging adhesive roll restocking fee?", "expect_abstain": true, "expect_doc": null }
+]
