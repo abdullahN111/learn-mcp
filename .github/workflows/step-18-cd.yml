@@ -1,0 +1,127 @@
+name: Step 18 CI/CD — Test, Stage, Eval Gate & Production Deploy
+
+on:
+  push:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-cd.yml"
+  pull_request:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-cd.yml"
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: 1. Typecheck, Vitest (Isolation + Security + Health), Offline Evals & Architecture Gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+
+      - name: Install pinned dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest suite (unit, MCP integration, cross-tenant isolation, health & observability)
+        run: npm test
+
+      - name: Run offline 30-prompt eval schema & tenant-safety audit
+        run: npm run evals -- --offline --no-network
+
+      - name: Enforce ARCHITECTURE.md boundaries
+        run: bash scripts/check-architecture.sh
+
+  deploy-staging:
+    name: 2. Deploy Staging + Smoke & Eval Gate
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
+    runs-on: ubuntu-latest
+    environment: staging
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+
+      - name: Install pinned dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Deploy to Cloudflare Staging (`learn-mcp-step-18-staging`)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy:staging
+
+      - name: Run 12-point Staging Smoke & Cross-Tenant Check
+        env:
+          SMOKE_BASE_URL: https://learn-mcp-step-18-staging.abddev.workers.dev
+        run: npm run smoke
+
+      - name: Run Staging Eval Gate (Blocks Production if Pass Rate Drops)
+        env:
+          EVAL_SERVER_URL: https://learn-mcp-step-18-staging.abddev.workers.dev/mcp
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            npm run evals
+          else
+            npm run evals -- --offline --live-tools
+          fi
+
+  deploy-production:
+    name: 3. Manual Approval & Production Deploy (`learn-mcp-step-18`)
+    needs: deploy-staging
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != ''
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+
+      - name: Install pinned dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Deploy to Cloudflare Production (`learn-mcp-step-18`)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy:production
+
+      - name: Run Post-Deploy 12-Point Production Smoke Verification
+        env:
+          SMOKE_BASE_URL: https://learn-mcp-step-18.abddev.workers.dev
+        run: npm run smoke
