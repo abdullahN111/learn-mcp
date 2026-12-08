@@ -1,11 +1,11 @@
-import { Pool } from "@neondatabase/serverless";
+import { Pool } from "pg";
 import { withSpan } from "./observability.js";
 
 /**
  * Single Tenant Database Boundary (`src/tenant-db.ts`).
  *
  * Architecture rule (enforced by `scripts/check-architecture.sh`):
- * - ONLY this module may import `@neondatabase/serverless`.
+ * - ONLY this module may import `pg` (`Pool`) and connect through Cloudflare Hyperdrive.
  * - ONLY this module may open a Neon Postgres transaction or call `set_config('app.tenant_id', ...)`.
  * - Every query executes inside an explicit transaction with forced RLS context set from the
  *   verified `orgId` (never from tool input) and wrapped in a `db.tenant_tx` trace span.
@@ -15,9 +15,16 @@ export interface TenantSqlClient {
 }
 
 function resolveConnectionString(env: Record<string, any> | undefined): string | undefined {
-  const raw = env?.DATABASE_URL || process.env.DATABASE_URL;
-  if (!raw || typeof raw !== "string") return undefined;
-  return raw.trim().replace(/^["']|["']$/g, "").replace("&channel_binding=require", "");
+  if (env?.HYPERDRIVE?.connectionString) {
+    return String(env.HYPERDRIVE.connectionString);
+  }
+  if (process.env.VITEST) {
+    const raw = env?.DATABASE_URL || process.env.DATABASE_URL;
+    if (raw && typeof raw === "string") {
+      return raw.trim().replace(/^["']|["']$/g, "").replace("&channel_binding=require", "");
+    }
+  }
+  return undefined;
 }
 
 export function hasTenantDatabase(env: Record<string, any> | undefined): boolean {
@@ -50,7 +57,7 @@ export async function runTenantTransaction<T>(
       },
     },
     async () => {
-      const pool = new Pool({ connectionString });
+      const pool = new Pool({ connectionString, max: 1 });
       const client = await pool.connect();
       try {
         await client.query("BEGIN;");

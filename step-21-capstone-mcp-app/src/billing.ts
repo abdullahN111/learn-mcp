@@ -1,6 +1,6 @@
 import {
   claimStripeWebhookEventDb,
-  hasTenantDatabase,
+  useInMemoryStore,
   lookupCheckoutSessionBindingDb,
   lookupOrgForSubscriptionDb,
   runTenantTransaction,
@@ -192,7 +192,7 @@ export async function getCompanySubscription(
   env: Record<string, any> | undefined,
   orgId: string
 ): Promise<CompanySubscription> {
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     const existing = testBillingStore.subscriptions.get(orgId);
     if (existing) return structuredClone(existing);
     const created: CompanySubscription = {
@@ -420,7 +420,7 @@ export async function createCompanyCheckoutSession(
     created_at: new Date().toISOString(),
   };
 
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     testBillingStore.checkoutSessions.set(sessionId, record);
   } else {
     await runTenantTransaction(env, caller.orgId, "billing.record_checkout_session", async (client) => {
@@ -569,7 +569,7 @@ export async function handleStripeWebhookRequest(
     return { status: 400, body: { error: "Missing required Stripe event fields (id, type, data.object)" } };
   }
 
-  const useNeon = hasTenantDatabase(env);
+  const useNeon = !useInMemoryStore(env);
 
   // 1. Resolve verified org_id STRICTLY from our own server-recorded Neon/store records — NEVER from Stripe metadata!
   let verifiedOrgId: string | null = null;
@@ -607,7 +607,11 @@ export async function handleStripeWebhookRequest(
           }
         }
       } else {
-        verifiedOrgId = await lookupOrgForSubscriptionDb(env, subId);
+        verifiedOrgId = await lookupOrgForSubscriptionDb(
+          env,
+          subId,
+          typeof obj.customer === "string" ? obj.customer : null
+        );
       }
     }
   } else {

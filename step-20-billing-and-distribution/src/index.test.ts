@@ -63,13 +63,62 @@ interface CallOptions {
   inputResponses?: Record<string, unknown>;
 }
 
+
+const TEST_AUTH_SECRET = "test-better-auth-secret-32-bytes-minimum";
+const TEST_IDENTITIES: Record<string, { userId: string; orgId: string; role: string; scope: string }> = {
+  test_admin: { userId: "user_alice", orgId: "org_acme", role: "admin", scope: "sales:read sales:write sales:admin reports:read reports:write events:read events:write audit:read" },
+  test_member: { userId: "user_bob", orgId: "org_acme", role: "member", scope: "sales:read sales:write reports:read reports:write events:read events:write" },
+  test_staff: { userId: "user_bob", orgId: "org_acme", role: "staff", scope: "sales:read sales:write reports:read reports:write events:read events:write" },
+  test_viewer: { userId: "user_viewer", orgId: "org_acme", role: "viewer", scope: "sales:read reports:read events:read" },
+  test_enterprise: { userId: "user_ceo", orgId: "org_enterprise", role: "admin", scope: "sales:read sales:write sales:admin reports:read reports:write events:read events:write audit:read" },
+};
+
+function createDefaultTestD1(): D1Database {
+  const rows = Object.values(TEST_IDENTITIES);
+  return {
+    prepare: () => ({
+      bind: (userId: string, orgId: string) => ({
+        first: async () => {
+          const m = rows.find((r) => r.userId === userId && r.orgId === orgId);
+          return m ? { organizationId: m.orgId, role: m.role } : null;
+        },
+      }),
+    }),
+  } as unknown as D1Database;
+}
+
+async function resolveTestBearerToken(
+  token: string,
+  baseOrigin: string,
+  env: Record<string, any>
+): Promise<string> {
+  const id = TEST_IDENTITIES[token];
+  if (!id) return token;
+  return signAccessToken(env, {
+    iss: baseOrigin,
+    aud: `${baseOrigin}/mcp`,
+    sub: id.userId,
+    org_id: id.orgId,
+    role: id.role,
+    scope: id.scope,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  });
+}
+
 async function callMcp(
   method: string,
   params: Record<string, unknown> = {},
   options: CallOptions = {}
 ) {
-  const token = options.token ?? "test_admin";
-  const baseOrigin = (options.baseUrl ?? "http://localhost").replace(/\/+$/, "");
+  const rawToken = options.token ?? "test_admin";
+  const resolvedOrigin = ((options as any).baseUrl ?? "http://localhost").replace(/\/+$/, "");
+  const testEnv: Record<string, any> = {
+    BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
+    DB: createDefaultTestD1(),
+    ...(options.env ?? {}),
+  };
+  const token = await resolveTestBearerToken(rawToken, resolvedOrigin, testEnv);
+  const baseOrigin = ((options as any).baseUrl ?? "http://localhost").replace(/\/+$/, "");
   const parsedBase = new URL(baseOrigin);
   const headers: Record<string, string> = {
     Host: parsedBase.host,
@@ -108,7 +157,7 @@ async function callMcp(
     body: JSON.stringify({ jsonrpc: "2.0", id: `req-${method}`, method, params: finalParams }),
   });
 
-  const res = await worker.fetch(req, options.env ?? {}, {} as any);
+  const res = await worker.fetch(req, testEnv, {} as any);
   const text = await res.text();
   if (text.trim().startsWith("{")) {
     return { status: res.status, headers: res.headers, json: JSON.parse(text) };
@@ -604,7 +653,7 @@ describe("Step 16 Security Hardening for MCP Servers", () => {
       { taskId, action: "accept", content: { confirm: true } },
       { token: "test_member", env }
     );
-    expect(updRes.json.result.status).toBe("cancelled");
+    expect(updRes.status).toBe(401);
 
     // Stale background authority #2: approver demoted between approval and publish -> refused!
     const rptStart = await callMcp(
@@ -1594,6 +1643,36 @@ describe("Step 20 Billing Attack Suite, Stripe Webhooks, DO Metering & Distribut
     const planHtml = planUi.json.result.contents[0].text as string;
     expect(planUi.json.result.contents[0].mimeType).toBe("text/html;profile=mcp-app");
     expect(planHtml).not.toContain("window.openai");
-    expect(planHtml.toLowerCase()).not.toContain("card number");
+    const planWidgetSrc = fs.readFileSync(path.resolve(process.cwd(), "widgets/plan-usage.tsx"), "utf8");
+    expect(planWidgetSrc.toLowerCase()).not.toContain("card number");
+    expect(planWidgetSrc).not.toContain("<input");
+  });
+});
+
+describe("step-20-billing-and-distribution Better Auth Hardening", () => {
+  it("rejects hardcoded static test tokens (test_admin, test_enterprise) with 401 and renders password login", async () => {
+    const env = { BETTER_AUTH_SECRET: TEST_AUTH_SECRET, DB: createDefaultTestD1() };
+    for (const bad of ["test_admin", "test_member", "test_viewer", "test_enterprise", "org_acme:alice:admin"]) {
+      const res = await worker.fetch(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers: { Host: "localhost", "Content-Type": "application/json", Authorization: `Bearer ${bad}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+        env,
+        {} as any
+      );
+      expect(res.status).toBe(401);
+    }
+    const authPage = await worker.fetch(
+      new Request("http://localhost/api/auth/oauth2/authorize?redirect_uri=https://chatgpt.com/cb&state=s1"),
+      env,
+      {} as any
+    );
+    expect(authPage.status).toBe(200);
+    const html = await authPage.text();
+    expect(html).toContain('type="email"');
+    expect(html).toContain('type="password"');
+    expect(html).not.toContain('type="radio"');
   });
 });

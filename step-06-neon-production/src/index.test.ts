@@ -1,88 +1,93 @@
 import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import worker from "./index.js";
+import { signAccessToken } from "./auth.js";
 
-describe("Step 06 Neon Production & RLS Worker", () => {
-  it("lists orders with RLS helper", async () => {
-    const payload = {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "list_orders",
-        arguments: { limit: 5 },
-      },
-    };
+const TEST_SECRET = "test-better-auth-secret-32-bytes-minimum";
 
-    const req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-        "Authorization": "Bearer test_admin",
-      },
-      body: JSON.stringify(payload),
-    });
+function createMockDb() {
+  return {
+    prepare: () => ({
+      bind: (userId: string, orgId: string) => ({
+        first: async () => (userId === "u_alice" && orgId === "org_acme" ? { organizationId: "org_acme", role: "admin" } : null),
+      }),
+    }),
+  } as unknown as D1Database;
+}
 
-    const res = await worker.fetch(req, {}, {} as any);
-    const text = await res.text();
-    expect(text).toContain("Orders page");
+describe("Step 06 Neon Production + Hyperdrive + RLS MCP Server", () => {
+  it("commits forced row-level security migration with USING and WITH CHECK", () => {
+    const sql = fs.readFileSync(path.resolve(process.cwd(), "migrations/002_rls.sql"), "utf8");
+    expect(sql).toContain("ENABLE ROW LEVEL SECURITY");
+    expect(sql).toContain("FORCE ROW LEVEL SECURITY");
+    expect(sql).toContain("WITH CHECK");
   });
 
-  it("gets sales summary", async () => {
-    const payload = {
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: {
-        name: "get_sales_summary",
-        arguments: { group_by: "month" },
-      },
-    };
-
-    const req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-        "Authorization": "Bearer test_admin",
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const res = await worker.fetch(req, {}, {} as any);
-    const text = await res.text();
-    expect(text).toContain("Sales summary by month");
+  it("rejects hardcoded test_admin and unauthenticated calls with 401", async () => {
+    const env = { DB: createMockDb(), BETTER_AUTH_SECRET: TEST_SECRET };
+    for (const auth of [undefined, "Bearer test_admin", "Bearer org_acme:u:admin"]) {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (auth) headers.Authorization = auth;
+      const res = await worker.fetch(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+        env,
+        {} as ExecutionContext
+      );
+      expect(res.status).toBe(401);
+    }
   });
 
-  it("creates a transactional order", async () => {
-    const payload = {
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: {
-        name: "create_order",
-        arguments: {
-          customer_id: "cust_1",
-          items: [{ product_id: "prod_1", quantity: 2, unit_price: 29.99 }],
+  it("fails closed when HYPERDRIVE is absent (no mock fallback) and lists tools for verified caller", async () => {
+    const env = { DB: createMockDb(), BETTER_AUTH_SECRET: TEST_SECRET };
+    const origin = "https://learn-mcp-step-06.abddev.workers.dev";
+    const token = await signAccessToken(env, {
+      iss: origin,
+      aud: `${origin}/mcp`,
+      sub: "u_alice",
+      org_id: "org_acme",
+      role: "admin",
+      scope: "mcp:tools",
+    });
+
+    const listRes = await worker.fetch(
+      new Request(`${origin}/mcp`, {
+        method: "POST",
+        headers: {
+          Host: "learn-mcp-step-06.abddev.workers.dev",
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Origin: "https://chatgpt.com",
+          Authorization: `Bearer ${token}`,
         },
-      },
-    };
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+      env,
+      {} as ExecutionContext
+    );
+    expect(listRes.status).toBe(200);
+    expect(await listRes.text()).toContain("create_order");
 
-    const req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-        "Authorization": "Bearer test_admin",
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const res = await worker.fetch(req, {}, {} as any);
-    const text = await res.text();
-    expect(text).toContain("Successfully created transactional order");
+    const callRes = await worker.fetch(
+      new Request(`${origin}/mcp`, {
+        method: "POST",
+        headers: { Host: "learn-mcp-step-06.abddev.workers.dev", "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "list_orders", arguments: { limit: 5 } },
+        }),
+      }),
+      env,
+      {} as ExecutionContext
+    );
+    const body = await callRes.text();
+    expect(body).toContain("HYPERDRIVE binding is not configured");
+    expect(body).not.toContain("mock_success");
   });
 });

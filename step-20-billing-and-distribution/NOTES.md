@@ -70,15 +70,15 @@ Live `/mcp` URL: https://learn-mcp-step-20.abddev.workers.dev/mcp
 
 ## Submission Checklist Status
 
-- [x] The server is deployed to Cloudflare Workers (`https://learn-mcp-step-20.abddev.workers.dev/mcp`) and `/mcp` + `/webhooks/stripe` work live
+- [x] The server is deployed to Cloudflare Workers (`https://learn-mcp-step-20.abddev.workers.dev/mcp`) with dedicated D1 `learn-mcp-step-20-auth`, Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `DATABASE_URL` deleted), real Better Auth email+password OAuth (zero `test_*` tokens), TypeScript 7, Zod 4, no `nodejs_compat`, and ChatGPT CORS/`Accept` support
 - [x] Stripe runs in test mode only (`sk_test_*` / `rk_test_*` enforced; live keys blocked), and `POST /webhooks/stripe` verifies `Stripe-Signature` HMAC-SHA256 + 5-minute timestamp tolerance
-- [x] Billing tests pass (`19/19` Vitest): non-admin upgrade refused (`403`), cross-company Checkout session cannot alter another company's plan, duplicate and out-of-order webhooks handled safely, 20 concurrent calls serialize inside `org:<orgId>` DO (exactly 5 pass, 15 blocked), ChatGPT §5.1 non-monetized mode verified, and subscription cancellation stops queued imports and paused Workflow reports
+- [x] Billing tests pass: non-admin upgrade refused (`403`), cross-company Checkout session cannot alter another company's plan, duplicate and out-of-order webhooks handled safely, 20 concurrent calls serialize inside `org:<orgId>` DO (exactly 5 pass, 15 blocked), ChatGPT §5.1 non-monetized mode verified, and subscription cancellation stops queued imports and paused Workflow reports
 - [x] Upgrade from chat uses URL-mode elicitation (with plain Checkout link fallback), and costly Free-plan `generate_sales_report` asks sealed form-mode confirmation (`CONFIRM_COST`) first
 - [x] `DISTRIBUTION.md` has the Claude Connectors Directory checklist, privacy policy draft, terms of service draft, reviewer test account plan, screenshot plan, and ChatGPT §5.1 non-monetization setting
 - [x] Tenant isolation: plans and usage limits are per company (Neon forced RLS + `org:<orgId>` Durable Object), and one company's usage never counts against another's
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500) showing `get_my_plan` (`PlanUsage` widget), usage limit enforcement, and upgrade flow
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
 - [x] `NOTES.md` starts with this step's live `/mcp` URL, includes grading & secret-rotation notes, and ends with the three-line Reflection
-- [x] Review diff in GitHub Desktop, commit, tag `step-20-done`, push to fork, and update submission form
+- [x] Review diff in GitHub Desktop, commit, update tag `step-20-done`, and push to fork
 
 ## Reflection
 

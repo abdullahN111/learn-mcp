@@ -1,11 +1,7 @@
 {
-  // Production default Worker (`npm run deploy` -> learn-mcp-step-18.abddev.workers.dev)
-  // Custom domain route template (uncomment when a Cloudflare DNS zone is attached):
-  // "routes": [{ "pattern": "mcp.stockroom.example.com", "custom_domain": true }],
   "name": "learn-mcp-step-18",
   "main": "src/index.ts",
-  "compatibility_date": "2025-03-10",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_date": "2026-12-08",
   "vars": {
     "APP_ENV": "production",
     "SERVER_VERSION": "1.18.0",
@@ -18,8 +14,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "learn-mcp-auth-db",
-      "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+      "database_name": "learn-mcp-step-18-auth",
+      "database_id": "c4a8a390-16b8-4747-a6aa-ea5f2780983e"
     }
   ],
   "durable_objects": {
@@ -33,7 +29,9 @@
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["UserState"]
+      "new_sqlite_classes": [
+        "UserState"
+      ]
     }
   ],
   "queues": {
@@ -98,8 +96,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "learn-mcp-auth-db",
-          "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+          "database_name": "learn-mcp-step-18-auth",
+          "database_id": "c4a8a390-16b8-4747-a6aa-ea5f2780983e"
         }
       ],
       "durable_objects": {
@@ -128,6 +126,12 @@
           "binding": "SALES_REPORT_WORKFLOW",
           "class_name": "GenerateSalesReportWorkflow"
         }
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "1f456bd1c54441b7a3283f5392b9cf89"
+        }
       ]
     },
     "staging": {
@@ -144,8 +148,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "learn-mcp-auth-db",
-          "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+          "database_name": "learn-mcp-step-18-staging-auth",
+          "database_id": "6c5c3955-a3c4-4bec-863e-5f4e673269d7"
         }
       ],
       "durable_objects": {
@@ -202,6 +206,12 @@
           "binding": "SALES_REPORT_WORKFLOW",
           "class_name": "GenerateSalesReportWorkflow"
         }
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "1f456bd1c54441b7a3283f5392b9cf89"
+        }
       ]
     },
     "production": {
@@ -218,8 +228,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "learn-mcp-auth-db",
-          "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+          "database_name": "learn-mcp-step-18-auth",
+          "database_id": "c4a8a390-16b8-4747-a6aa-ea5f2780983e"
         }
       ],
       "durable_objects": {
@@ -276,7 +286,19 @@
           "binding": "SALES_REPORT_WORKFLOW",
           "class_name": "GenerateSalesReportWorkflow"
         }
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "1f456bd1c54441b7a3283f5392b9cf89"
+        }
       ]
     }
-  }
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "1f456bd1c54441b7a3283f5392b9cf89"
+    }
+  ]
 }

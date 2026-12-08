@@ -7,7 +7,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { Pool } from "@neondatabase/serverless";
+import { Pool } from "pg";
 
 function loadDevVars() {
   const varsPath = path.resolve(process.cwd(), ".dev.vars");

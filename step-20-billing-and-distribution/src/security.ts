@@ -38,40 +38,40 @@ export interface ToolPolicy {
  */
 export const TOOL_POLICIES: Record<string, ToolPolicy> = {
   // Read tools
-  list_orders: { requiredScope: "sales:read", allowedRoles: ["admin", "member", "viewer"] },
-  get_sales_summary: { requiredScope: "sales:read", allowedRoles: ["admin", "member", "viewer"] },
-  compose_sales_dashboard: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "viewer"] },
-  get_sales_forecast: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "viewer"] },
-  get_operations_snapshot: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "viewer"] },
-  get_my_plan: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "viewer"] },
+  list_orders: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "staff", "viewer"] },
+  get_sales_summary: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "staff", "viewer"] },
+  compose_sales_dashboard: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "viewer"] },
+  get_sales_forecast: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "viewer"] },
+  get_operations_snapshot: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "viewer"] },
+  get_my_plan: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "viewer"] },
   upgrade_plan: { requiredScope: "sales:admin", allowedRoles: ["owner", "admin"] },
-  open_order_form: { requiredScope: "sales:read", allowedRoles: ["admin", "member"] },
-  view_draft: { requiredScope: "sales:read", allowedRoles: ["admin", "member"] },
-  search_sales_policy: { requiredScope: "sales:read", allowedRoles: ["admin", "member", "viewer"] },
-  find_products: { requiredScope: "sales:read", allowedRoles: ["admin", "member", "viewer"] },
-  get_import_status: { requiredScope: "sales:read", allowedRoles: ["admin", "member"] },
-  get_report_status: { requiredScope: "reports:read", allowedRoles: ["admin", "member", "viewer"] },
-  list_recent_events: { requiredScope: "events:read", allowedRoles: ["admin", "member", "viewer"] },
+  open_order_form: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  view_draft: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  search_sales_policy: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "staff", "viewer"] },
+  find_products: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "staff", "viewer"] },
+  get_import_status: { requiredScope: "sales:read", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  get_report_status: { requiredScope: "reports:read", allowedRoles: ["owner", "admin", "member", "staff", "staff", "viewer"] },
+  list_recent_events: { requiredScope: "events:read", allowedRoles: ["owner", "admin", "member", "staff", "staff", "viewer"] },
 
   // Write tools
-  create_order: { requiredScope: "sales:write", allowedRoles: ["admin", "member"] },
-  add_to_draft: { requiredScope: "sales:write", allowedRoles: ["admin", "member"] },
-  submit_draft: { requiredScope: "sales:write", allowedRoles: ["admin", "member"] },
-  bulk_import_orders: { requiredScope: "sales:write", allowedRoles: ["admin", "member"] },
-  generate_sales_report: { requiredScope: "reports:write", allowedRoles: ["admin", "member"] },
-  start_sales_report: { requiredScope: "reports:write", allowedRoles: ["admin", "member"] },
-  confirm_sales_report: { requiredScope: "reports:write", allowedRoles: ["admin", "member"] },
-  configure_event_subscription: { requiredScope: "events:write", allowedRoles: ["admin", "member"] },
-  react_to_sales_event: { requiredScope: "events:write", allowedRoles: ["admin", "member"] },
+  create_order: { requiredScope: "sales:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  add_to_draft: { requiredScope: "sales:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  submit_draft: { requiredScope: "sales:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  bulk_import_orders: { requiredScope: "sales:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  generate_sales_report: { requiredScope: "reports:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  start_sales_report: { requiredScope: "reports:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  confirm_sales_report: { requiredScope: "reports:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  configure_event_subscription: { requiredScope: "events:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
+  react_to_sales_event: { requiredScope: "events:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"] },
 
   // Destructive / Admin tools (require confirmation or admin scope)
-  clear_draft: { requiredScope: "sales:write", allowedRoles: ["admin", "member"], destructive: true },
-  cancel_sales_report: { requiredScope: "reports:write", allowedRoles: ["admin", "member"], destructive: true },
-  cancel_order: { requiredScope: "sales:admin", allowedRoles: ["admin"], destructive: true },
-  approve_report: { requiredScope: "sales:admin", allowedRoles: ["admin"] },
-  update_company_playbook: { requiredScope: "sales:admin", allowedRoles: ["admin"] },
-  add_policy_document: { requiredScope: "sales:admin", allowedRoles: ["admin"] },
-  list_audit_logs: { requiredScope: "audit:read", allowedRoles: ["admin"] },
+  clear_draft: { requiredScope: "sales:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"], destructive: true },
+  cancel_sales_report: { requiredScope: "reports:write", allowedRoles: ["owner", "admin", "member", "staff", "staff"], destructive: true },
+  cancel_order: { requiredScope: "sales:admin", allowedRoles: ["owner", "admin"], destructive: true },
+  approve_report: { requiredScope: "sales:admin", allowedRoles: ["owner", "admin"] },
+  update_company_playbook: { requiredScope: "sales:admin", allowedRoles: ["owner", "admin"] },
+  add_policy_document: { requiredScope: "sales:admin", allowedRoles: ["owner", "admin"] },
+  list_audit_logs: { requiredScope: "audit:read", allowedRoles: ["owner", "admin"] },
 };
 
 export function defaultScopesForRole(role: string): ScopeName[] {
@@ -79,7 +79,7 @@ export function defaultScopesForRole(role: string): ScopeName[] {
   if (normalized === "admin" || normalized === "owner") {
     return [...ALL_SCOPES];
   }
-  if (normalized === "member") {
+  if (normalized === "member" || normalized === "staff") {
     return [
       "sales:read",
       "sales:write",

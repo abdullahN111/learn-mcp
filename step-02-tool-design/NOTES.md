@@ -34,7 +34,11 @@ By the end I want to understand how tool names, descriptions, Zod schemas, and a
   | **Security & Tenant Isolation** | **9.5 / 10** | Strict Zod length/required guardrails prevent malformed writes; `readOnlyHint` and `destructiveHint` annotations set accurately; notes stored in KV rather than Worker memory. |
   | **Code Clarity** | **9.5 / 10** | Clean tool descriptions written as prompts plus `src/bad_design.ts` side-by-side anti-pattern comparison. |
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
+
+
+## Examination Board Remediation Updates (v2.0)
+- Upgraded to `@modelcontextprotocol/server@2.4.0`, `agents@0.35.0`, Zod 4, TypeScript 7, `vitest@5.1.2`, `wrangler@4.171.1`, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), isolated KV namespaces (Steps 02–03), and ChatGPT CORS (`OPTIONS /mcp` 204, `{ allowedOriginHostnames: "*" }`, `Accept` header normalization). Verified live with `claude.png`, `chatgpt.png`, and `gemini.png`.
 
 ## Reflection
 - **Learned:** Tool names act as search keys and descriptions act as prompts—tight Zod schemas and `readOnlyHint`/`destructiveHint` annotations make model tool calls predictable and safe.

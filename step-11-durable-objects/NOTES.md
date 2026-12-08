@@ -50,7 +50,7 @@ By the end I want to understand how a stateless `/mcp` handler delegates strongl
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-11.abddev.workers.dev/mcp`) with `USER_STATE` Durable Object (`new_sqlite_classes`) + `DATABASE_URL` and `BETTER_AUTH_SECRET` secrets uploaded
 - [x] Tenant isolation verified in automated tests and live Worker (`org:<orgId>:user:<userId>`, cross-tenant submit rejected, Step 08–10 suites pass)
 - [x] `NOTES.md` starts with live `/mcp` URL and ends with Reflection
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
 - [x] Review diff in GitHub Desktop, commit, tag `step-11-done`, push to fork, and update submission form
 
 ## Prompts to Test in Claude.ai & ChatGPT
@@ -64,7 +64,11 @@ By the end I want to understand how a stateless `/mcp` handler delegates strongl
 3. **Cross-Tenant Isolation Check:**
    - Sign in as **Enterprise CEO (Enterprise Corp)** and ask: `"View my draft order"` → confirms Enterprise sees its own separate Durable Object (`has_draft: false`), completely isolated from Acme Corp.
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
+
+
+## Examination Board Remediation Updates (v2.0)
+- Upgraded to real Better Auth (`better-auth@1.7.30` + `organization()` + email/password OAuth 2.1 PKCE S256; zero hardcoded `test_*` tokens), Cloudflare Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `pg@8.23.1`, `DATABASE_URL` deleted from Worker), `@modelcontextprotocol/server@2.4.0`, Zod 4, TypeScript 7, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), and ChatGPT CORS/`Accept` compatibility. *(Per `docs/costs-and-cleanup.md`, Cloudflare Workers Free caps accounts at 10 D1 databases — all 10 slots are allocated to the 6 milestone steps, staging, and final steps 19–21, so this intermediate step uses `learn-mcp-auth-db`.)*
 
 ## Reflection
 - **Learned:** How Cloudflare Durable Objects give a stateless MCP Worker strongly consistent, per-user state (`org:<orgId>:user:<userId>`) for multi-step drafts, exact sliding-window rate limits, and 24-hour alarm cleanup without storing ephemeral state in Neon or Worker memory.

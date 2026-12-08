@@ -1,86 +1,103 @@
 import { describe, it, expect } from "vitest";
 import worker from "./index.js";
+import { signAccessToken } from "./auth.js";
 
-describe("Step 05 Relational Databases & Neon Sales Tools Worker", () => {
-  it("describes the sales schema", async () => {
-    const payload = {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "describe_schema",
-        arguments: {},
-      },
-    };
+const TEST_SECRET = "test-better-auth-secret-32-bytes-minimum";
 
-    const req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-        "Authorization": "Bearer test_admin",
-      },
-      body: JSON.stringify(payload),
-    });
+function createMockDb() {
+  return {
+    prepare: () => ({
+      bind: (userId: string, orgId: string) => ({
+        first: async () => (userId === "u_alice" && orgId === "org_acme" ? { organizationId: "org_acme", role: "admin" } : null),
+      }),
+    }),
+  } as unknown as D1Database;
+}
 
-    const res = await worker.fetch(req, {}, {} as any);
-    const text = await res.text();
-    expect(text).toContain("customers");
-    expect(text).toContain("orders");
+describe("Step 05 Relational Database MCP Server", () => {
+  it("rejects hardcoded test_admin and missing Bearer tokens with 401", async () => {
+    const env = { DB: createMockDb(), BETTER_AUTH_SECRET: TEST_SECRET };
+    for (const auth of [undefined, "Bearer test_admin", "Bearer test_member"]) {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (auth) headers.Authorization = auth;
+      const res = await worker.fetch(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+        env,
+        {} as ExecutionContext
+      );
+      expect(res.status).toBe(401);
+    }
   });
 
-  it("answers business questions", async () => {
-    const payload = {
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: {
-        name: "answer_business_question",
-        arguments: { question: "monthly_revenue" },
-      },
-    };
-
-    const req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-        "Authorization": "Bearer test_admin",
-      },
-      body: JSON.stringify(payload),
+  it("describes the 3NF sales schema with a verified Better Auth token and ChatGPT Accept header", async () => {
+    const env = { DB: createMockDb(), BETTER_AUTH_SECRET: TEST_SECRET };
+    const origin = "https://learn-mcp-step-05.abddev.workers.dev";
+    const token = await signAccessToken(env, {
+      iss: origin,
+      aud: `${origin}/mcp`,
+      sub: "u_alice",
+      org_id: "org_acme",
+      role: "admin",
+      scope: "mcp:tools",
     });
 
-    const res = await worker.fetch(req, {}, {} as any);
-    const text = await res.text();
-    expect(text).toContain("monthly_revenue");
+    const res = await worker.fetch(
+      new Request(`${origin}/mcp`, {
+        method: "POST",
+        headers: {
+          Host: "learn-mcp-step-05.abddev.workers.dev",
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Origin: "https://chatgpt.com",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "describe_schema", arguments: {} },
+        }),
+      }),
+      env,
+      {} as ExecutionContext
+    );
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("order_items");
   });
 
-  it("compares designs", async () => {
-    const payload = {
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: {
-        name: "compare_designs",
-        arguments: { question: "top_products" },
-      },
-    };
-
-    const req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-        "Authorization": "Bearer test_admin",
-      },
-      body: JSON.stringify(payload),
+  it("fails closed when HYPERDRIVE binding is missing (no fake mock_data fallback)", async () => {
+    const env = { DB: createMockDb(), BETTER_AUTH_SECRET: TEST_SECRET };
+    const origin = "https://learn-mcp-step-05.abddev.workers.dev";
+    const token = await signAccessToken(env, {
+      iss: origin,
+      aud: `${origin}/mcp`,
+      sub: "u_alice",
+      org_id: "org_acme",
+      role: "admin",
+      scope: "mcp:tools",
     });
 
-    const res = await worker.fetch(req, {}, {} as any);
+    const res = await worker.fetch(
+      new Request(`${origin}/mcp`, {
+        method: "POST",
+        headers: { Host: "learn-mcp-step-05.abddev.workers.dev", "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "answer_business_question", arguments: { question: "monthly_revenue" } },
+        }),
+      }),
+      env,
+      {} as ExecutionContext
+    );
     const text = await res.text();
-    expect(text).toContain("normalized_3nf");
+    expect(text).toContain("HYPERDRIVE binding is not configured");
+    expect(text).not.toContain("mock_data");
   });
 });

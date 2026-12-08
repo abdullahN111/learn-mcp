@@ -1,89 +1,57 @@
-import { describe, it, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import worker from "./index.js";
 
-describe("Step 03 Resources and Prompts Worker", () => {
-  it("returns 404 for non-/mcp paths", async () => {
-    const req = new Request("http://localhost/not-found", {
-      headers: { "Host": "localhost" },
-    });
-    const res = await worker.fetch(req, {}, {} as any);
-    expect(res.status).toBe(404);
+function makeMemoryKv(): KVNamespace {
+  const store = new Map<string, string>();
+  return {
+    get: async (key: string) => store.get(key) ?? null,
+    put: async (key: string, val: string) => {
+      store.set(key, String(val));
+    },
+    delete: async (key: string) => {
+      store.delete(key);
+    },
+    list: async () => ({
+      keys: Array.from(store.keys()).map((name) => ({ name })),
+      list_complete: true,
+      cacheStatus: null,
+    }),
+  } as unknown as KVNamespace;
+}
+
+async function callMcp(env: Env, method: string, params: Record<string, unknown>, headers: Record<string, string> = {}) {
+  const req = new Request("https://learn-mcp-step-03.abddev.workers.dev/mcp", {
+    method: "POST",
+    headers: {
+      Host: "learn-mcp-step-03.abddev.workers.dev",
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...headers,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
+  const res = await worker.fetch(req, env, {} as ExecutionContext);
+  const text = await res.text();
+  const line = text.split(/\r?\n/).find((l) => l.startsWith("data: "));
+  return { status: res.status, headers: res.headers, json: JSON.parse(line ? line.slice(6) : text) };
+}
 
-  it("supports tools, resources, and prompts via MCP JSON-RPC", async () => {
-    // 1. Create a note via tool
-    const createPayload = {
-      jsonrpc: "2.0",
-      id: "test-create",
-      method: "tools/call",
-      params: {
-        name: "create_note",
-        arguments: {
-          title: "Resource Test Note",
-          content: "Testing resource reading and prompts.",
-        },
-      },
-    };
+describe("Step 03 — Resources & Prompts (Isolated KV)", () => {
+  it("exposes tools, note://{id} resources, and summarize_notes prompt with ChatGPT CORS", async () => {
+    const env = { NOTES: makeMemoryKv() } as Env;
+    const created = await callMcp(
+      env,
+      "tools/call",
+      { name: "create_note", arguments: { title: "Q4 Notes", content: "Restock scanners" } },
+      { Origin: "https://chatgpt.com", Accept: "application/json" }
+    );
+    expect(created.status).toBe(200);
+    const id = created.json.result.structuredContent.id;
 
-    let req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-      },
-      body: JSON.stringify(createPayload),
-    });
+    const readRes = await callMcp(env, "resources/read", { uri: `note://${id}` });
+    expect(readRes.json.result.contents[0].text).toContain("Restock scanners");
 
-    let res = await worker.fetch(req, {}, {} as any);
-    let text = await res.text();
-    expect(text).toContain("Resource Test Note");
-
-    // 2. List resources
-    const listResourcesPayload = {
-      jsonrpc: "2.0",
-      id: "test-list-resources",
-      method: "resources/list",
-      params: {},
-    };
-
-    req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-      },
-      body: JSON.stringify(listResourcesPayload),
-    });
-
-    res = await worker.fetch(req, {}, {} as any);
-    text = await res.text();
-    expect(text).toContain("note://");
-
-    // 3. Get prompt
-    const getPromptPayload = {
-      jsonrpc: "2.0",
-      id: "test-get-prompt",
-      method: "prompts/get",
-      params: {
-        name: "summarize_notes",
-        arguments: { tag: "work" },
-      },
-    };
-
-    req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-      },
-      body: JSON.stringify(getPromptPayload),
-    });
-
-    res = await worker.fetch(req, {}, {} as any);
-    text = await res.text();
-    expect(text).toContain("Please review my saved notes");
+    const promptRes = await callMcp(env, "prompts/get", { name: "summarize_notes", arguments: { tag: "Q4" } });
+    expect(promptRes.json.result.messages[0].content.text).toContain("Q4");
   });
 });

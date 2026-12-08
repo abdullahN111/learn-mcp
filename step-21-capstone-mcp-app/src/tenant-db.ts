@@ -1,30 +1,50 @@
-import { Pool } from "@neondatabase/serverless";
+import { Pool } from "pg";
 import { withSpan } from "./observability.js";
 
 /**
- * Single Tenant Database Boundary (`src/tenant-db.ts`).
+ * Single Tenant Database Boundary (`src/tenant-db.ts`) — Cloudflare Hyperdrive + `pg`.
  *
- * Architecture rule (enforced by `scripts/check-architecture.sh`):
- * - ONLY this module may import `@neondatabase/serverless`.
- * - ONLY this module may open a Neon Postgres transaction or call `set_config('app.tenant_id', ...)`.
- * - Every business query executes inside an explicit transaction with forced RLS context set from
- *   the verified `orgId` (never from tool input) and wrapped in a `db.tenant_tx` trace span.
- * - For unauthenticated Stripe webhooks, ONLY two narrow lookup functions (`lookup_checkout_session_binding`
- *   and `lookup_org_for_subscription`) and exact-once `stripe_webhook_events` deduplication run outside
- *   a tenant context; every subsequent plan update runs inside `runTenantTransaction(env, orgId, ...)`.
+ * Architecture rules (enforced by `scripts/check-architecture.sh`):
+ * - ONLY this module may import `pg` (node-postgres).
+ * - ONLY this module may open a Postgres transaction or call `set_config('app.tenant_id', ...)`.
+ * - In Cloudflare Workers, connections go strictly through `env.HYPERDRIVE.connectionString`
+ *   (with Hyperdrive query caching disabled so one company's cached rows never reach another).
+ *   Workers hold NO `DATABASE_URL` secret.
+ * - In local Node integration tests (`src/rls.integration.test.ts`), `env.DATABASE_URL` or
+ *   `process.env.DATABASE_URL` from git-ignored `.dev.vars` may be used to test real Postgres RLS.
+ * - Fails CLOSED if neither Hyperdrive nor a test Postgres connection is configured
+ *   (unless a unit test explicitly sets `env.__TEST_IN_MEMORY_DB = true`).
  */
 export interface TenantSqlClient {
   query(sql: string, params?: unknown[]): Promise<{ rows: any[] }>;
 }
 
 function resolveConnectionString(env: Record<string, any> | undefined): string | undefined {
+  // Prefer Cloudflare Hyperdrive binding in production / staging Workers
+  const hd = env?.HYPERDRIVE?.connectionString;
+  if (typeof hd === "string" && hd.trim().length > 0) {
+    return hd.trim();
+  }
+  // Local Node integration tests only (never set as a Worker secret)
   const raw = env?.DATABASE_URL || process.env.DATABASE_URL;
   if (!raw || typeof raw !== "string") return undefined;
   return raw.trim().replace(/^["']|["']$/g, "").replace("&channel_binding=require", "");
 }
 
+export function isExplicitUnitTestMemoryMode(env: Record<string, any> | undefined): boolean {
+  return env?.__TEST_IN_MEMORY_DB === true;
+}
+
 export function hasTenantDatabase(env: Record<string, any> | undefined): boolean {
   return Boolean(resolveConnectionString(env));
+}
+
+export function useInMemoryStore(env: Record<string, any> | undefined): boolean {
+  return !hasTenantDatabase(env) && isExplicitUnitTestMemoryMode(env);
+}
+
+export function hasHyperdriveBinding(env: Record<string, any> | undefined): boolean {
+  return Boolean(env?.HYPERDRIVE?.connectionString);
 }
 
 export async function runTenantTransaction<T>(
@@ -35,7 +55,7 @@ export async function runTenantTransaction<T>(
 ): Promise<T> {
   const connectionString = resolveConnectionString(env);
   if (!connectionString) {
-    throw new Error("DATABASE_URL not configured");
+    throw new Error("Database not configured (missing HYPERDRIVE binding). Failing closed.");
   }
   if (!orgId || typeof orgId !== "string") {
     throw new Error("Missing verified orgId for tenant database transaction");
@@ -48,22 +68,22 @@ export async function runTenantTransaction<T>(
       env,
       attributes: {
         db_system: "postgresql",
-        db_provider: "neon",
+        db_provider: env?.HYPERDRIVE ? "neon-hyperdrive" : "neon-pg",
         db_operation: operation,
       },
     },
     async () => {
-      const pool = new Pool({ connectionString });
+      const pool = new Pool({ connectionString, max: 5 });
       const client = await pool.connect();
       try {
-        await client.query("BEGIN;");
+        await client.query("BEGIN");
         await client.query("SELECT set_config('app.tenant_id', $1, true);", [orgId]);
         const result = await fn(client);
-        await client.query("COMMIT;");
+        await client.query("COMMIT");
         return result;
       } catch (err) {
         try {
-          await client.query("ROLLBACK;");
+          await client.query("ROLLBACK");
         } catch {}
         throw err;
       } finally {
@@ -75,75 +95,55 @@ export async function runTenantTransaction<T>(
 }
 
 /**
- * Narrow webhook lookup: returns ONLY `(org_id, target_plan_id)` recorded by our server
- * when the Stripe Checkout session was created. Never reads customer data or trusts metadata.
+ * Narrow webhook lookup: resolves the server-recorded (org_id, target_plan_id)
+ * for a Stripe Checkout session ID via SECURITY DEFINER function.
  */
 export async function lookupCheckoutSessionBindingDb(
   env: Record<string, any> | undefined,
   sessionId: string
 ): Promise<{ org_id: string; target_plan_id: string } | null> {
   const connectionString = resolveConnectionString(env);
-  if (!connectionString) return null;
-
-  return withSpan(
-    "db.webhook_lookup",
-    { env, attributes: { db_operation: "lookup_checkout_session_binding" } },
-    async () => {
-      const pool = new Pool({ connectionString });
-      const client = await pool.connect();
-      try {
-        const res = await client.query(
-          "SELECT org_id, target_plan_id FROM lookup_checkout_session_binding($1);",
-          [sessionId]
-        );
-        if (res.rows.length === 0) return null;
-        return {
-          org_id: String(res.rows[0].org_id),
-          target_plan_id: String(res.rows[0].target_plan_id),
-        };
-      } finally {
-        client.release();
-        await pool.end();
-      }
-    }
-  );
+  if (!connectionString) throw new Error("Database not configured (missing HYPERDRIVE binding).");
+  const pool = new Pool({ connectionString, max: 2 });
+  const client = await pool.connect();
+  try {
+    const res = await client.query(
+      "SELECT org_id, target_plan_id FROM lookup_checkout_session_binding($1);",
+      [sessionId]
+    );
+    if (res.rows.length === 0) return null;
+    return {
+      org_id: String(res.rows[0].org_id),
+      target_plan_id: String(res.rows[0].target_plan_id),
+    };
+  } finally {
+    client.release();
+    await pool.end();
+  }
 }
 
-/**
- * Narrow webhook lookup: returns ONLY `org_id` for a known Stripe subscription ID.
- */
 export async function lookupOrgForSubscriptionDb(
   env: Record<string, any> | undefined,
-  subscriptionId: string
+  stripeSubscriptionId: string | null,
+  stripeCustomerId: string | null
 ): Promise<string | null> {
   const connectionString = resolveConnectionString(env);
-  if (!connectionString) return null;
-
-  return withSpan(
-    "db.webhook_lookup",
-    { env, attributes: { db_operation: "lookup_org_for_subscription" } },
-    async () => {
-      const pool = new Pool({ connectionString });
-      const client = await pool.connect();
-      try {
-        const res = await client.query(
-          "SELECT lookup_org_for_subscription($1) AS org_id;",
-          [subscriptionId]
-        );
-        const val = res.rows[0]?.org_id;
-        return val ? String(val) : null;
-      } finally {
-        client.release();
-        await pool.end();
-      }
-    }
-  );
+  if (!connectionString) throw new Error("Database not configured (missing HYPERDRIVE binding).");
+  const pool = new Pool({ connectionString, max: 2 });
+  const client = await pool.connect();
+  try {
+    const res = await client.query(
+      "SELECT org_id FROM lookup_org_for_subscription($1, $2);",
+      [stripeSubscriptionId, stripeCustomerId]
+    );
+    if (res.rows.length === 0) return null;
+    return String(res.rows[0].org_id);
+  } finally {
+    client.release();
+    await pool.end();
+  }
 }
 
-/**
- * Exact-once Stripe webhook event claim (`ON CONFLICT DO NOTHING`).
- * Returns `true` if this event_id is new and claimed, `false` if already processed.
- */
 export async function claimStripeWebhookEventDb(
   env: Record<string, any> | undefined,
   eventId: string,
@@ -152,27 +152,20 @@ export async function claimStripeWebhookEventDb(
   orgId: string | null
 ): Promise<boolean> {
   const connectionString = resolveConnectionString(env);
-  if (!connectionString) return true;
-
-  return withSpan(
-    "db.webhook_dedupe",
-    { env, orgId: orgId ?? undefined, attributes: { db_operation: "claim_stripe_event" } },
-    async () => {
-      const pool = new Pool({ connectionString });
-      const client = await pool.connect();
-      try {
-        const res = await client.query(
-          `INSERT INTO stripe_webhook_events (event_id, event_type, event_created, org_id, processed_at)
-           VALUES ($1, $2, $3, $4, NOW())
-           ON CONFLICT (event_id) DO NOTHING
-           RETURNING event_id;`,
-          [eventId, eventType, eventCreated, orgId]
-        );
-        return res.rows.length > 0;
-      } finally {
-        client.release();
-        await pool.end();
-      }
-    }
-  );
+  if (!connectionString) throw new Error("Database not configured (missing HYPERDRIVE binding).");
+  const pool = new Pool({ connectionString, max: 2 });
+  const client = await pool.connect();
+  try {
+    const res = await client.query(
+      `INSERT INTO stripe_webhook_events (event_id, event_type, event_created, org_id)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (event_id) DO NOTHING
+       RETURNING event_id;`,
+      [eventId, eventType, eventCreated, orgId]
+    );
+    return res.rows.length > 0;
+  } finally {
+    client.release();
+    await pool.end();
+  }
 }

@@ -1,93 +1,64 @@
-import { describe, it, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import worker from "./index.js";
 
-describe("Step 02 Notes Toolset", () => {
-  it("returns 404 for non-/mcp paths", async () => {
-    const req = new Request("http://localhost/not-found", {
-      headers: { "Host": "localhost" },
-    });
-    const res = await worker.fetch(req, {}, {} as any);
-    expect(res.status).toBe(404);
+function makeMemoryKv(): KVNamespace {
+  const store = new Map<string, string>();
+  return {
+    get: async (key: string) => store.get(key) ?? null,
+    put: async (key: string, val: string) => {
+      store.set(key, String(val));
+    },
+    delete: async (key: string) => {
+      store.delete(key);
+    },
+    list: async () => ({
+      keys: Array.from(store.keys()).map((name) => ({ name })),
+      list_complete: true,
+      cacheStatus: null,
+    }),
+  } as unknown as KVNamespace;
+}
+
+async function callMcp(env: Env, method: string, params: Record<string, unknown>, headers: Record<string, string> = {}) {
+  const req = new Request("https://learn-mcp-step-02.abddev.workers.dev/mcp", {
+    method: "POST",
+    headers: {
+      Host: "learn-mcp-step-02.abddev.workers.dev",
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...headers,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const res = await worker.fetch(req, env, {} as ExecutionContext);
+  const text = await res.text();
+  const line = text.split(/\r?\n/).find((l) => l.startsWith("data: "));
+  return { status: res.status, headers: res.headers, json: JSON.parse(line ? line.slice(6) : text) };
+}
+
+describe("Step 02 — Tool Design (Notes KV)", () => {
+  it("lists tools and supports ChatGPT Origin + Accept: application/json", async () => {
+    const env = { NOTES: makeMemoryKv() } as Env;
+    const res = await callMcp(env, "tools/list", {}, { Origin: "https://chatgpt.com", Accept: "application/json" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe("https://chatgpt.com");
+    const names = res.json.result.tools.map((t: any) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["list_notes", "get_note", "create_note", "delete_note"]));
   });
 
-  it("supports creating, listing, getting, and deleting notes", async () => {
-    // 1. Create a note
-    const createPayload = {
-      jsonrpc: "2.0",
-      id: "test-create",
-      method: "tools/call",
-      params: {
-        name: "create_note",
-        arguments: {
-          title: "Shopping List",
-          content: "Milk, Bread, Coffee",
-        },
-      },
-    };
+  it("creates, gets, lists, and deletes a note cleanly", async () => {
+    const env = { NOTES: makeMemoryKv() } as Env;
+    const created = await callMcp(env, "tools/call", { name: "create_note", arguments: { title: "Stock Check", content: "Order labels" } });
+    const id = created.json.result.structuredContent.id;
+    expect(id).toMatch(/^note_/);
 
-    let req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-      },
-      body: JSON.stringify(createPayload),
-    });
+    const fetched = await callMcp(env, "tools/call", { name: "get_note", arguments: { id } });
+    expect(fetched.json.result.structuredContent.title).toBe("Stock Check");
 
-    let res = await worker.fetch(req, {}, {} as any);
-    let text = await res.text();
-    expect(text).toContain("Successfully created note 'Shopping List'");
+    const deleted = await callMcp(env, "tools/call", { name: "delete_note", arguments: { id } });
+    expect(deleted.json.result.structuredContent.deletedId).toBe(id);
 
-    // Extract created note ID or list notes
-    const listPayload = {
-      jsonrpc: "2.0",
-      id: "test-list",
-      method: "tools/call",
-      params: {
-        name: "list_notes",
-        arguments: {},
-      },
-    };
-
-    req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-      },
-      body: JSON.stringify(listPayload),
-    });
-
-    res = await worker.fetch(req, {}, {} as any);
-    text = await res.text();
-    expect(text).toContain("Shopping List");
-  });
-
-  it("returns a recoverable error when getting a non-existent note", async () => {
-    const getPayload = {
-      jsonrpc: "2.0",
-      id: "test-get-missing",
-      method: "tools/call",
-      params: {
-        name: "get_note",
-        arguments: { id: "non_existent_id" },
-      },
-    };
-
-    const req = new Request("http://localhost/mcp", {
-      method: "POST",
-      headers: {
-        "Host": "localhost",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-      },
-      body: JSON.stringify(getPayload),
-    });
-
-    const res = await worker.fetch(req, {}, {} as any);
-    const text = await res.text();
-    expect(text).toContain("not found");
+    const missing = await callMcp(env, "tools/call", { name: "get_note", arguments: { id } });
+    expect(missing.json.result.isError).toBe(true);
   });
 });

@@ -36,7 +36,11 @@ By the end I want to understand who controls each of the three MCP primitives (m
   | **Security & Tenant Isolation** | **9.5 / 10** | Read-only resources separate static reference data from write tools; no secrets committed. |
   | **Code Clarity** | **9.6 / 10** | Clear comparison of tools vs. resources vs. prompts and why Skills over MCP supersede prompts in modern workflows. |
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
+
+
+## Examination Board Remediation Updates (v2.0)
+- Upgraded to `@modelcontextprotocol/server@2.4.0`, `agents@0.35.0`, Zod 4, TypeScript 7, `vitest@5.1.2`, `wrangler@4.171.1`, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), isolated KV namespaces (Steps 02–03), and ChatGPT CORS (`OPTIONS /mcp` 204, `{ allowedOriginHostnames: "*" }`, `Accept` header normalization). Verified live with `claude.png`, `chatgpt.png`, and `gemini.png`.
 
 ## Reflection
 - **Learned:** The distinction in control across MCP primitives—tools are model-controlled, resources are host/user-controlled read-only URIs, and prompts are user-triggered templates.

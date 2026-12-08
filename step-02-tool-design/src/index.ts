@@ -1,227 +1,213 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
-import { z } from "zod";
+import * as z from "zod/v4";
 
-let currentEnv: any = null;
-
-// In-memory fallback map for local testing when KV is not bound
-const fallbackKv = new Map<string, string>();
-
-async function getKv(env: any, key: string): Promise<string | null> {
-  const envRef = env || currentEnv;
-  if (envRef?.NOTES && typeof envRef.NOTES.get === "function") {
-    return await envRef.NOTES.get(key);
-  }
-  return fallbackKv.get(key) || null;
-}
-
-async function putKv(env: any, key: string, value: string): Promise<void> {
-  const envRef = env || currentEnv;
-  if (envRef?.NOTES && typeof envRef.NOTES.put === "function") {
-    await envRef.NOTES.put(key, value);
-    return;
-  }
-  fallbackKv.set(key, value);
-}
-
-async function deleteKv(env: any, key: string): Promise<void> {
-  const envRef = env || currentEnv;
-  if (envRef?.NOTES && typeof envRef.NOTES.delete === "function") {
-    await envRef.NOTES.delete(key);
-    return;
-  }
-  fallbackKv.delete(key);
-}
-
-async function listKv(env: any): Promise<{ keys: { name: string }[] }> {
-  const envRef = env || currentEnv;
-  if (envRef?.NOTES && typeof envRef.NOTES.list === "function") {
-    return await envRef.NOTES.list();
-  }
-  const keys = Array.from(fallbackKv.keys()).map((name) => ({ name }));
-  return { keys };
-}
-
-const handler = createMcpHandler(() => {
-  const env = currentEnv;
-  const server = new McpServer(
-    { name: "learn-mcp-step-02", version: "1.0.0" },
-    {
-      instructions:
-        "Manage notes using list_notes, get_note, create_note, and delete_note. Use list_notes first to find note IDs.",
-    }
-  );
-
-  server.registerTool(
-    "list_notes",
-    {
-      description: "List all available notes with their IDs and titles. Call this first to discover notes.",
-      inputSchema: {},
-      annotations: { readOnlyHint: true },
+function withJsonSchema<T extends z.ZodType>(
+  schema: T
+): StandardSchemaWithJSON<z.input<T>, z.output<T>> {
+  const base = schema["~standard"];
+  const toJson = () => z.toJSONSchema(schema) as Record<string, unknown>;
+  return {
+    "~standard": {
+      ...base,
+      jsonSchema: { input: toJson, output: toJson },
     },
-    async () => {
-      try {
-        const listed = await listKv(env);
-        const notes = [];
-        for (const k of listed.keys) {
-          const raw = await getKv(env, k.name);
-          if (raw) {
-            try {
-              const note = JSON.parse(raw);
-              notes.push({ id: k.name, title: note.title, updatedAt: note.updatedAt });
-            } catch {
-              notes.push({ id: k.name, title: "Untitled", updatedAt: null });
+  } as unknown as StandardSchemaWithJSON<z.input<T>, z.output<T>>;
+}
+
+const envStorage = new AsyncLocalStorage<Env>();
+
+function requireNotesKv(): KVNamespace {
+  const kv = envStorage.getStore()?.NOTES;
+  if (!kv) {
+    throw new Error("NOTES KV binding is not configured.");
+  }
+  return kv;
+}
+
+const handler = createMcpHandler(
+  () => {
+    const server = new McpServer(
+      { name: "learn-mcp-step-02", version: "1.1.0" },
+      {
+        instructions:
+          "Manage notes using list_notes, get_note, create_note, and delete_note. Use list_notes first to find note IDs.",
+      }
+    );
+
+    server.registerTool(
+      "list_notes",
+      {
+        title: "List Notes",
+        description: "List all available notes with their IDs and titles. Call this first to discover notes.",
+        inputSchema: withJsonSchema(z.object({})),
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      },
+      async () => {
+        try {
+          const kv = requireNotesKv();
+          const listed = await kv.list();
+          const notes: Array<{ id: string; title: string; updatedAt: string | null }> = [];
+          for (const k of listed.keys) {
+            const raw = await kv.get(k.name);
+            if (raw) {
+              try {
+                const note = JSON.parse(raw) as { title?: string; updatedAt?: string };
+                notes.push({ id: k.name, title: note.title ?? "Untitled", updatedAt: note.updatedAt ?? null });
+              } catch {
+                notes.push({ id: k.name, title: "Untitled", updatedAt: null });
+              }
             }
           }
-        }
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Found ${notes.length} note(s):\n${JSON.stringify(notes, null, 2)}`,
-            },
-          ],
-          structuredContent: { notes },
-        };
-      } catch (error: any) {
-        return {
-          content: [{ type: "text", text: `Error listing notes: ${error.message}` }],
-          isError: true,
-        };
-      }
-    }
-  );
-
-  server.registerTool(
-    "get_note",
-    {
-      description: "Retrieve the full content of a specific note by its unique ID.",
-      inputSchema: {
-        id: z.string().describe("The unique identifier of the note (e.g. note_123)"),
-      },
-      annotations: { readOnlyHint: true },
-    },
-    async ({ id }) => {
-      try {
-        const raw = await getKv(env, id);
-        if (!raw) {
           return {
-            content: [
-              {
-                type: "text",
-                text: `Note with id '${id}' not found. Please use list_notes to check valid note IDs.`,
-              },
-            ],
-            isError: true,
+            content: [{ type: "text", text: `Found ${notes.length} note(s):\n${JSON.stringify(notes, null, 2)}` }],
+            structuredContent: { notes },
           };
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          return { content: [{ type: "text", text: `Error listing notes: ${msg}` }], isError: true };
         }
-        const note = JSON.parse(raw);
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Note '${note.title}' (${id}):\n\n${note.content}`,
-            },
-          ],
-          structuredContent: { id, ...note },
-        };
-      } catch (error: any) {
-        return {
-          content: [{ type: "text", text: `Error retrieving note '${id}': ${error.message}` }],
-          isError: true,
-        };
       }
-    }
-  );
+    );
 
-  server.registerTool(
-    "create_note",
-    {
-      description: "Create a new note with a title and text content. Returns the assigned note ID.",
-      inputSchema: {
-        title: z.string().min(1).max(100).describe("The title of the note"),
-        content: z.string().min(1).describe("The body content of the note"),
+    server.registerTool(
+      "get_note",
+      {
+        title: "Get Note",
+        description: "Retrieve the full content of a specific note by its unique ID.",
+        inputSchema: withJsonSchema(
+          z.object({
+            id: z.string().trim().min(1).max(120).describe("The unique identifier of the note (e.g. note_123)"),
+          })
+        ),
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
       },
-    },
-    async ({ title, content }) => {
-      try {
-        const id = `note_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        const note = {
-          title,
-          content,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        await putKv(env, id, JSON.stringify(note));
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Successfully created note '${title}' with ID '${id}'.`,
-            },
-          ],
-          structuredContent: { id, ...note },
-        };
-      } catch (error: any) {
-        return {
-          content: [{ type: "text", text: `Error creating note: ${error.message}` }],
-          isError: true,
-        };
-      }
-    }
-  );
-
-  server.registerTool(
-    "delete_note",
-    {
-      description: "Permanently delete a note by its unique ID. This action is destructive and irreversible.",
-      inputSchema: {
-        id: z.string().describe("The unique identifier of the note to delete"),
-      },
-      annotations: { destructiveHint: true },
-    },
-    async ({ id }) => {
-      try {
-        const raw = await getKv(env, id);
-        if (!raw) {
+      async ({ id }) => {
+        try {
+          const raw = await requireNotesKv().get(id);
+          if (!raw) {
+            return {
+              content: [{ type: "text", text: `Note with id '${id}' not found. Call list_notes to see valid note IDs.` }],
+              isError: true,
+            };
+          }
+          const note = JSON.parse(raw) as { title: string; content: string; createdAt?: string; updatedAt?: string };
           return {
-            content: [
-              {
-                type: "text",
-                text: `Cannot delete: Note with id '${id}' does not exist.`,
-              },
-            ],
-            isError: true,
+            content: [{ type: "text", text: `Note '${note.title}' (${id}):\n\n${note.content}` }],
+            structuredContent: { id, ...note },
           };
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          return { content: [{ type: "text", text: `Error retrieving note '${id}': ${msg}` }], isError: true };
         }
-        await deleteKv(env, id);
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Successfully deleted note with ID '${id}'.`,
-            },
-          ],
-          structuredContent: { deletedId: id },
-        };
-      } catch (error: any) {
-        return {
-          content: [{ type: "text", text: `Error deleting note '${id}': ${error.message}` }],
-          isError: true,
-        };
       }
-    }
-  );
+    );
 
-  return server;
-});
+    server.registerTool(
+      "create_note",
+      {
+        title: "Create Note",
+        description: "Create a new note with a title and text content. Returns the assigned note ID.",
+        inputSchema: withJsonSchema(
+          z.object({
+            title: z.string().trim().min(1).max(100).describe("The title of the note"),
+            content: z.string().trim().min(1).max(5000).describe("The body content of the note"),
+          })
+        ),
+        annotations: { readOnlyHint: false, destructiveHint: false },
+      },
+      async ({ title, content }) => {
+        try {
+          const id = `note_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+          const now = new Date().toISOString();
+          const note = { title, content, createdAt: now, updatedAt: now };
+          await requireNotesKv().put(id, JSON.stringify(note));
+          return {
+            content: [{ type: "text", text: `Successfully created note '${title}' with ID '${id}'.` }],
+            structuredContent: { id, ...note },
+          };
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          return { content: [{ type: "text", text: `Error creating note: ${msg}` }], isError: true };
+        }
+      }
+    );
+
+    server.registerTool(
+      "delete_note",
+      {
+        title: "Delete Note",
+        description: "Permanently delete a note by its unique ID. This action is destructive and irreversible.",
+        inputSchema: withJsonSchema(
+          z.object({
+            id: z.string().trim().min(1).max(120).describe("The unique identifier of the note to delete"),
+          })
+        ),
+        annotations: { readOnlyHint: false, destructiveHint: true },
+      },
+      async ({ id }) => {
+        try {
+          const kv = requireNotesKv();
+          const raw = await kv.get(id);
+          if (!raw) {
+            return { content: [{ type: "text", text: `Cannot delete: Note with id '${id}' does not exist.` }], isError: true };
+          }
+          await kv.delete(id);
+          return {
+            content: [{ type: "text", text: `Successfully deleted note with ID '${id}'.` }],
+            structuredContent: { deletedId: id },
+          };
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          return { content: [{ type: "text", text: `Error deleting note '${id}': ${msg}` }], isError: true };
+        }
+      }
+    );
+
+    return server;
+  },
+  { allowedOriginHostnames: "*" }
+);
+
+function normalizeMcpRequest(request: Request): Request {
+  const accept = request.headers.get("Accept") || "";
+  if (request.method === "POST" && (!accept.includes("application/json") || !accept.includes("text/event-stream"))) {
+    const headers = new Headers(request.headers);
+    headers.set("Accept", "application/json, text/event-stream");
+    return new Request(request, { headers });
+  }
+  return request;
+}
 
 export default {
-  async fetch(request: Request, env: Record<string, any>, ctx: ExecutionContext): Promise<Response> {
-    currentEnv = env || {};
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    const reqOrigin = request.headers.get("Origin");
+
     if (url.pathname === "/mcp") {
-      return handler(request, env, ctx);
+      if (request.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": reqOrigin || "*",
+            "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, mcp-session-id, MCP-Protocol-Version",
+            "Access-Control-Max-Age": "86400",
+            Vary: "Origin",
+          },
+        });
+      }
+      const res = await envStorage.run(env, () => handler(normalizeMcpRequest(request), env, ctx));
+      if (!reqOrigin) return res;
+      const headers = new Headers(res.headers);
+      headers.set("Access-Control-Allow-Origin", reqOrigin);
+      headers.set("Vary", "Origin");
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+    }
+
+    if (url.pathname === "/health") {
+      return Response.json({ status: "ok", server: "learn-mcp-step-02" });
     }
     return new Response("Not found", { status: 404 });
   },

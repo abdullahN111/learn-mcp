@@ -43,14 +43,15 @@ By the end I want to understand how Skills over MCP (`skills/list`, `skills/get`
 
 ### Submission Checklist Status (Pass/Fail)
 - [x] Code in `step-10-skills-over-mcp/`, no secrets tracked (`.dev.vars` git-ignored, `.dev.vars.example` present)
-- [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-10.abddev.workers.dev/mcp`) with `DATABASE_URL` and `BETTER_AUTH_SECRET` uploaded via `wrangler secret put`
+- [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-10.abddev.workers.dev/mcp`) with dedicated D1 `learn-mcp-step-10-auth`, Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `DATABASE_URL` deleted), real Better Auth email+password OAuth (zero `test_*` tokens), TypeScript 7, Zod 4, no `nodejs_compat`, and ChatGPT CORS/`Accept` support
 - [x] Tenant isolation verified in automated tests and live Worker (`skills/list`, `skills/get`, `resources/list`, `resources/read`, `cacheScope: "private"`)
 - [x] `NOTES.md` starts with live `/mcp` URL and ends with Reflection
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
-- [x] Milestone step 10 checks, diff review in GitHub Desktop, commit, tag `step-10-done`, push to fork, and submission form updated
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
+- [ ] Milestone Step 10 project defence video *(not recorded)*
+- [x] Diff review in GitHub Desktop, commit, update tag `step-10-done`, and push to fork
 
-## Project Defence Link
-- _Add your Step 10 project defence video link here before tagging `step-10-done`._
+## Project Defence Link (Milestone Step 10)
+- [ ] Project defence video *(not recorded)*
 
 ## Prompts to Test in Claude.ai & ChatGPT
 1. **Shared Skill (`monthly-sales-review`) + Company Playbook (`org_acme`):**
@@ -66,7 +67,7 @@ By the end I want to understand how Skills over MCP (`skills/list`, `skills/get`
    - Sign in as **Enterprise CEO (Enterprise Corp)** and ask: `"Prepare our monthly sales review using our company playbook."`
    - *Expected:* Sees Enterprise Corp's `$25,000.00` target, Net-60 terms, and CFO sign-off—never Acme Corp's settings or orders.
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
 
 ## Reflection
 - **Learned:** How `@modelcontextprotocol/server/ext/skills` separates protocol plumbing (`skills/list`, `skills/get`, SHA-256 digests, frontmatter validation) from server-side authorization (`orgId` tenant scoping, `cacheScope: "private"`, and quoting admin settings strictly as reference data).

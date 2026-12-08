@@ -82,8 +82,12 @@ After reverting the temporary import, re-running `bash scripts/check-architectur
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-17.abddev.workers.dev/mcp`) with `9/9` live checks and `30/30` live `tools/list` evals verified
 - [x] Tests pass (`10/10` Vitest including unit, MCP integration, observability, and cross-tenant isolation CI gate)
 - [x] `ARCHITECTURE.md` lists the server's boundaries, `scripts/check-architecture.sh` runs in CI, and `NOTES.md` shows the exact deliberate `RULE-1A` failure output
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
 - [x] Review diff in GitHub Desktop, commit, tag `step-17-done`, push to fork, and update submission form
+
+
+## Examination Board Remediation Updates (v2.0)
+- Upgraded to real Better Auth (`better-auth@1.7.30` + `organization()` + email/password OAuth 2.1 PKCE S256; zero hardcoded `test_*` tokens), Cloudflare Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `pg@8.23.1`, `DATABASE_URL` deleted from Worker), `@modelcontextprotocol/server@2.4.0`, Zod 4, TypeScript 7, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), and ChatGPT CORS/`Accept` compatibility. *(Per `docs/costs-and-cleanup.md`, Cloudflare Workers Free caps accounts at 10 D1 databases — all 10 slots are allocated to the 6 milestone steps, staging, and final steps 19–21, so this intermediate step uses `learn-mcp-auth-db`.)*
 
 ## Reflection
 

@@ -1,8 +1,7 @@
 {
   "name": "learn-mcp-step-17",
   "main": "src/index.ts",
-  "compatibility_date": "2025-03-10",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_date": "2026-12-08",
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
@@ -25,7 +24,9 @@
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["UserState"]
+      "new_sqlite_classes": [
+        "UserState"
+      ]
     }
   ],
   "queues": {
@@ -73,6 +74,12 @@
       "name": "learn-mcp-step-17-generate-sales-report",
       "binding": "SALES_REPORT_WORKFLOW",
       "class_name": "GenerateSalesReportWorkflow"
+    }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "1f456bd1c54441b7a3283f5392b9cf89"
     }
   ]
 }

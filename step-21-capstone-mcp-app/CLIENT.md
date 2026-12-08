@@ -1,36 +1,40 @@
 # Client Validation & Handover — Stockroom Inventory (`CLIENT.md`)
 
-**Client Profile:** *Harborline Hardware & Supply* (simulated SMB distributor discovery partner; 14 employees, 1 warehouse, ~450 active SKUs across fasteners, packaging, and barcode/POS supplies).
+> **Status:** **Proposal, pricing, and acceptance test plan ready; LIVE CLIENT SESSION PENDING.**
+> All automated acceptance checks below have been verified against the live Cloudflare Worker (`https://learn-mcp-step-21.abddev.workers.dev/mcp`) using real Better Auth email+password OAuth accounts (`alice@acme.example.com`, `bob@acme.example.com`, `ceo@enterprise.example.com`). Section 4 below will be updated with real verbatim feedback once the live walkthrough with a classmate or local shop owner is completed.
+
+**Target Client Profile:** Independent SMB distributor / hardware & packaging wholesaler (10–40 employees, 1 warehouse, 200–2,000 active SKUs currently tracked in spreadsheets).
 
 ---
 
-## 1. Discovery Notes (30-Minute Operations Interview)
+## 1. Discovery Guide & Pain Points Addressed
 
-- **How they track stock today:** Two shared Excel spreadsheets ("Master Stock.xlsx" and "Open POs.xlsx") updated at the end of each shift by warehouse clerks, plus supplier PDFs buried in Outlook folders.
-- **Top 3 pain points:**
+- **Current workflow targeted:** Shared Excel spreadsheets ("Master Stock.xlsx" and "Open POs.xlsx") updated manually by warehouse clerks, plus supplier PDFs buried in email threads.
+- **Top 3 operational pain points solved:**
   1. *Silent stockouts on fast-moving consumables* (thermal shipping labels & corrugated mailers) because nobody checks reorder points until a packer grabs the last roll.
   2. *Slow PO approvals & lost receiving updates:* Clerks email the warehouse manager to approve a PO, wait two days, and forget to update stock when pallets arrive at the dock.
   3. *Unclear supplier return/warranty rules:* Clerks waste 20+ minutes digging through old emails when a shipment arrives with crushed cartons or a broken scanner.
-- **Non-negotiables from the owner:**
-  - *"My warehouse clerks should be able to count stock and draft orders, but NEVER approve a PO or cancel one without me."*
-  - *"Our staff already live in Claude and Gemini — don't make them learn another cluttered ERP dashboard."*
-  - *"Never let another company's pricing or vendor agreements mix with ours."*
+- **Core security & UX requirements:**
+  - Warehouse clerks (`staff`) can count stock and draft orders, but NEVER approve or cancel a PO without a verified `admin`/`owner`.
+  - Works natively inside Claude and ChatGPT using standard MCP Apps widgets.
+  - Strict database-level isolation (`FORCE ROW LEVEL SECURITY` with `NOBYPASSRLS` role `stockroom_app` via Hyperdrive) so two companies can never see each other's stock, POs, or supplier contracts.
 
 ---
 
 ## 2. One-Page Proposal
 
-### In Scope (Delivered in v2.0)
-- **Normalized 3NF Inventory Ledger (Neon Postgres + Forced RLS):** Suppliers, SKUs, immutable `inv_stock_movements` ledger, Purchase Orders + line items, and low-stock alerts (`stock.low`).
-- **4 Intent-Driven Interactive Screens in Chat:** `InventoryDashboard` (executive KPIs & low-stock queue), `StockTable` (filterable bins + one-click PO draft), `ReorderForm` (live supplier-filtered PO creation), and `PurchaseOrderCard` (approval & dock delivery tracker), plus read-only `PlanUsage`.
+### In Scope (Delivered in v2.1)
+- **Normalized 3NF Inventory Ledger (Neon Postgres + Hyperdrive + Forced RLS):** Suppliers, SKUs, immutable `inv_stock_movements` ledger, Purchase Orders + line items, and low-stock alerts (`stock.low`).
+- **Real Better Auth Identity & RBAC:** Email+password OAuth 2.1 PKCE S256 backed by dedicated D1 (`learn-mcp-step-21-auth`) with per-request live membership/role checks.
+- **5 Intent-Driven Interactive Screens in Chat:** `InventoryDashboard` (executive KPIs & low-stock queue), `StockTable` (filterable bins + one-click PO draft), `ReorderForm` (live supplier-filtered PO creation), `PurchaseOrderCard` (approval & dock delivery tracker), and read-only `PlanUsage`.
 - **Durable PO Approval & Delivery Workflow (Cloudflare Workflows):** Staff submit PO → pauses for Manager live-role-verified approval → sends to supplier (`po.approved`) → pauses for dock receipt → posts normalized `receipt` entries to the stock ledger (`delivery.received`).
 - **Grounded Supplier Terms Search:** Natural-language Q&A over supplier return/warranty agreements citing exact document titles & line numbers, or explicitly abstaining when undocumented.
 - **Operational Extras:** Multi-turn DO PO Draft Builder, Queues Bulk CSV cycle-count importer, private per-company Reorder Playbook Skill, and self-serve Stripe test-mode plans.
 
 ### Out of Scope (Deferred to Phase 2)
 - Direct EDI/AS2 automated transmission to supplier ERP portals (POs currently emit `po.approved` webhook/outbox events for email or Zapier dispatch).
-- Multi-warehouse bin-to-bin transfer orders (v2.0 covers single-warehouse bin tracking per company).
-- Enterprise SAML SSO and dedicated single-tenant Neon databases (available on custom Enterprise contracts).
+- Multi-warehouse bin-to-bin transfer orders (v2.1 covers single-warehouse bin tracking per company).
+- Enterprise SAML SSO (`@better-auth/sso`) and dedicated single-tenant Neon databases (available on custom Enterprise contracts).
 
 ---
 
@@ -38,7 +42,7 @@
 
 | Tier | Monthly Price | Included Quota | Target Customer | Est. Infrastructure Cost / Company / Mo | Gross Margin |
 | --- | --- | --- | --- | --- | --- |
-| **Free (Trial)** | **$0 / mo** | 50 metered calls, 25 CSV rows/import | Evaluation / solo owner | ~$0.05 (Workers Free/Paid shared slice + Neon shared RLS rows) | Lead gen |
+| **Free (Trial)** | **$0 / mo** | 50 metered calls (demo headroom configured in Neon), 25 CSV rows/import | Evaluation / solo owner | ~$0.05 (Workers shared slice + Neon shared RLS rows) | Lead gen |
 | **Pro (Recommended for SMB)** | **$29 / mo** | 2,000 metered calls, 500 CSV rows/import | Small distributor (3–10 staff) | **~$0.65 / mo** (Workers + DO ~$0.25, Queues/Workflows ~$0.15, Neon shared compute share ~$0.25) | **~97.7%** |
 | **Team (Multi-Shift Warehouse)** | **$99 / mo** | 15,000 metered calls, 5,000 CSV rows/import | Growing distributor (10–40 staff) | **~$2.40 / mo** (Workers + DO ~$0.90, Queues/Workflows ~$0.60, Neon compute share ~$0.90) | **~97.6%** |
 
@@ -46,21 +50,23 @@
 
 ---
 
-## 4. Live Demo Feedback
+## 4. Live Client Demo Session Notes (PENDING REAL PARTICIPANT)
 
-- **What clicked immediately:** Asking *"What is running low and what are our supplier return rules for crushed boxes?"* rendered the composable `InventoryDashboard` with low-stock SKUs AND cited `Pacific Hardware Supplier Agreement (lines 12-18)` side by side in one turn.
-- **Feedback incorporated during build:**
-  1. Warehouse manager requested explicit confirmation before any large damage write-off so a clerk's typo (`-30` instead of `-3`) cannot silently wipe stock → added HMAC-sealed `CONFIRM_WRITEOFF` gate for negative adjustments ≥ 25 units.
-  2. Clerks requested adding multiple low-stock items to a PO across several chat messages before submitting → wired per-user Durable Object PO Draft (`add_to_po_draft` → `submit_po_draft`) directly into the `StockTable` widget's **+ Draft** button.
+- **Participant name / role:** *[Pending — run 15-minute live walkthrough with a classmate or local shop owner and record their name/role here]*
+- **Date & client app used:** *[Pending — Claude.ai / ChatGPT]*
+- **What worked well in their words:** *[Pending live session]*
+- **Confusion or change requests captured:** *[Pending live session]*
 
 ---
 
-## 5. Client Acceptance Tests (In Their Words)
+## 5. Technical Acceptance Tests (Verified with Real Better Auth + Real Neon Forced RLS)
 
-| # | Acceptance Criterion (Client's Words) | Test Performed | Result |
+All 5 technical acceptance tests were executed against the live Worker (`https://learn-mcp-step-21.abddev.workers.dev/mcp`) and real Neon Postgres (`stockroom_app` `NOBYPASSRLS`) using real Better Auth password-authenticated sessions (zero static test tokens):
+
+| # | Acceptance Criterion | Test Performed | Result |
 | --- | --- | --- | --- |
-| 1 | *"Show me every item below reorder point in a table, and let my clerk queue a reorder draft with one click."* | Called `list_inventory(low_stock_only=true)` (`StockTable` widget) + `add_to_po_draft` → `submit_po_draft` | **PASS** |
-| 2 | *"Stop my warehouse clerk from approving their own purchase order, and let only me approve it."* | Clerk (`test_staff`) calling `approve_purchase_order` → `403 Forbidden`; Manager (`test_admin`) approves → PO moves to `sent` & emits `po.approved` | **PASS** |
-| 3 | *"When the delivery truck arrives, confirming receipt must automatically add the units to on-hand stock."* | `confirm_po_delivery` resumed `PurchaseOrderApprovalWorkflow` → inserted `receipt` row in `inv_stock_movements` (`SKU-SCAN-100` rose from `7` to `17`) & emitted `delivery.received` | **PASS** |
-| 4 | *"When I ask about damaged pallet returns, quote the exact supplier agreement — and if we don't have a policy on file, say so instead of guessing."* | `search_supplier_terms("crushed cartons credit")` cited `Pacific Hardware Supplier Agreement (lines 12-18)`; undocumented query abstained cleanly (`abstained: true`) | **PASS** |
-| 5 | *"Prove another company on the same server can never see our stock, POs, or vendor contracts."* | Signed in as `org_enterprise` vs `org_acme`: zero SKU overlap, cross-company `get_purchase_order` refused, cross-company `search_supplier_terms` abstained (`0` hits) | **PASS** |
+| 1 | Show every item below reorder point in an interactive table, and let a clerk queue a reorder draft. | Signed in as `alice@acme.example.com` via Better Auth OAuth → `list_inventory` returned 5 Acme SKUs + `StockTable` widget (`ui://stockroom-inv/stock-table.html`); `add_to_po_draft` → `submit_po_draft` persisted in DO + Neon. | **PASS** (live + Vitest) |
+| 2 | Stop a warehouse clerk from approving a PO, and allow only an admin/owner to approve. | Signed in as `bob@acme.example.com` (`staff`) → `approve_purchase_order` returned **HTTP `403 Forbidden`**; `alice@acme.example.com` (`admin`) approved and resumed `PurchaseOrderApprovalWorkflow`. | **PASS** (live + Vitest) |
+| 3 | Confirming dock delivery must credit the normalized `inv_stock_movements` ledger automatically. | `confirm_po_delivery` resumed `PurchaseOrderApprovalWorkflow`, inserted a `receipt` row in `inv_stock_movements`, updated computed `on_hand`, and emitted `delivery.received`. | **PASS** (Vitest) |
+| 4 | Quote exact supplier agreement lines for damaged cartons, and abstain when no policy exists. | `node scripts/run-retrieval-evals.mjs --live` with real Better Auth sign-in: **8/8 passed** (R01 cited `Pacific Hardware Supplier Agreement (lines 12-18)`; R05, R06, R08 abstained cleanly with 0 citations). | **PASS** (8/8 live) |
+| 5 | Prove another company on the same server can never read or write our stock, POs, or contracts. | Real Neon Postgres RLS integration tests (`src/rls.integration.test.ts` as `stockroom_app` with `rolbypassrls = false`) proved `SELECT` without `WHERE` returns only `org_acme` and cross-tenant `INSERT` throws a row-level security violation; live sign-in as `ceo@enterprise.example.com` returned only `ENT-SENS-900` with zero Acme SKUs; `Bearer test_admin` / `Bearer test_enterprise` returned HTTP `401`. | **PASS** (3/3 real Postgres + live) |

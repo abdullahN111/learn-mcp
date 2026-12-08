@@ -1,13 +1,18 @@
 {
   "name": "learn-mcp-step-10",
   "main": "src/index.ts",
-  "compatibility_date": "2025-03-10",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_date": "2026-12-08",
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "learn-mcp-auth-db",
-      "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+      "database_name": "learn-mcp-step-10-auth",
+      "database_id": "bae97901-cc5c-4da8-8880-c2671d2499f4"
+    }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "1f456bd1c54441b7a3283f5392b9cf89"
     }
   ]
 }

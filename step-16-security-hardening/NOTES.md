@@ -51,8 +51,12 @@ Full threat model, risk-to-test matrix, and secret rotation runbook live in [`SE
 - [x] `SECURITY.md` threat model maps R1–R10 to fixes and passing tests
 - [x] Destructive tools (`cancel_order`, `clear_draft`, `cancel_sales_report`) require HMAC-sealed confirmation (native elicitation + two-call fallback) and refuse changed, expired, tampered, or cross-company confirmations
 - [x] Tenant isolation & stale background authority verified by passing tests
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
 - [x] Review diff in GitHub Desktop, commit, tag `step-16-done`, push to fork, and update submission form
+
+
+## Examination Board Remediation Updates (v2.0)
+- Upgraded to real Better Auth (`better-auth@1.7.30` + `organization()` + email/password OAuth 2.1 PKCE S256; zero hardcoded `test_*` tokens), Cloudflare Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `pg@8.23.1`, `DATABASE_URL` deleted from Worker), `@modelcontextprotocol/server@2.4.0`, Zod 4, TypeScript 7, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), and ChatGPT CORS/`Accept` compatibility. *(Per `docs/costs-and-cleanup.md`, Cloudflare Workers Free caps accounts at 10 D1 databases — all 10 slots are allocated to the 6 milestone steps, staging, and final steps 19–21, so this intermediate step uses `learn-mcp-auth-db`.)*
 
 ## Reflection
 

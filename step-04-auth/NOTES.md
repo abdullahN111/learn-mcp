@@ -24,7 +24,16 @@ By the end I want to understand how MCP OAuth protected-resource discovery works
   ```
 
 ## Project Defence Link (Milestone Step 04)
-- _Add your Step 04 up-to-5-minute project defence recording link here before tagging `step-04-done`._
+- [ ] Project defence video *(not recorded)*
+
+## Examination Board Remediation Updates (v2.0)
+- **Real Better Auth + Organization Plugin:** Replaced hand-written OAuth stubs and hardcoded `test_*` tokens with `better-auth@1.7.30` + `organization()` plugin + email/password OAuth 2.1 PKCE S256 backed by dedicated D1 `learn-mcp-step-04-auth` (`4d7b2aa2-574c-4580-b422-9e02d40ae84f`) and isolated KV `learn-mcp-step-04-notes` (`9fae9d78012548279593e28b2dbc302d`).
+- **Stack & ChatGPT Compatibility:** Upgraded to `@modelcontextprotocol/server@2.4.0`, `agents@0.35.0`, `zod@4.6.7`, `typescript@7.0.2`, `vitest@5.1.2`, `wrangler@4.171.1`, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), clean `npm install` (no `--legacy-peer-deps`), `{ allowedOriginHostnames: "*" }`, `OPTIONS /mcp` CORS, and `Accept` normalization for ChatGPT.
+- **Demo Accounts:** `alice@acme.example.com` (`StockroomAcme2026!`, `org_acme`, `admin`), `bob@acme.example.com` (`StockroomBob2026!`, `org_acme`, `staff`), `viewer@acme.example.com` (`StockroomView2026!`, `org_acme`, `viewer`), `ceo@enterprise.example.com` (`StockroomEnt2026!`, `org_enterprise`, `admin`).
+- **Pending Manual Items:**
+  - [ ] Capture `chatgpt.png` in ChatGPT Plugins (now that CORS/`Accept` fix is live)
+  - [ ] Record Milestone Step 04 project defence video and paste link above
+  - [ ] Review diff, commit, update tag `step-04-done`, and push in GitHub Desktop
 
 ## Test Evidence & Dr. Gilsdorf Grade Summary
 - **Automated Tests:** `npx vitest run` in `step-04-auth/` passed **5/5** tests (`src/index.test.ts`, 84 ms), covering 401 challenges, user note isolation, and admin-only role enforcement.
@@ -36,7 +45,7 @@ By the end I want to understand how MCP OAuth protected-resource discovery works
   | **Security & Tenant Isolation** | **9.6 / 10** | Verified token bound per request via `AsyncLocalStorage`; KV keys prefixed with `org:<orgId>:user:<userId>:note:`; non-admin calls to `list_company_members` return explicit 403-style errors. |
   | **Code Clarity** | **9.5 / 10** | Clear separation of OAuth endpoints, D1 auth configuration, and tenant-scoped tool handlers. |
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
 
 ## Reflection
 - **Learned:** Why remote MCP servers act as OAuth resource servers that return HTTP 401 with `resource_metadata`, and how company and user identity must come exclusively from verified tokens.

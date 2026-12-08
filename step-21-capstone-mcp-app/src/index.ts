@@ -11,7 +11,8 @@ import { McpServer, inputRequired, type StandardSchemaWithJSON } from "@modelcon
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import * as z from "zod/v4";
 
-import { hasTenantDatabase, runTenantTransaction } from "./tenant-db.js";
+import { isExplicitUnitTestMemoryMode, runTenantTransaction, useInMemoryStore } from "./tenant-db.js";
+import { createBetterAuth, handleOAuthAuthorize, handleOAuthToken } from "./auth.js";
 import {
   ALL_SCOPES,
   authorizeToolCall,
@@ -215,15 +216,20 @@ function getStore(): RequestStore {
 }
 
 function resolveUserStateNamespace(env?: Record<string, any>): UserStateNamespaceLike {
-  return (env?.USER_STATE as UserStateNamespaceLike | undefined) ?? fallbackUserStateNamespace;
+  if (env?.USER_STATE) return env.USER_STATE as UserStateNamespaceLike;
+  if (isExplicitUnitTestMemoryMode(env)) return fallbackUserStateNamespace;
+  throw new Error("USER_STATE Durable Object binding is not configured. Failing closed.");
 }
 
 function resolvePoWorkflow(env?: Record<string, any>): WorkflowBindingLike<PoWorkflowParams> {
-  const binding = (env?.PO_APPROVAL_WORKFLOW as WorkflowBindingLike<PoWorkflowParams> | undefined) ?? testPoWorkflow;
-  if (binding === testPoWorkflow) {
-    testPoWorkflow.setEnvGetter(() => env ?? {});
+  if (env?.PO_APPROVAL_WORKFLOW) {
+    return env.PO_APPROVAL_WORKFLOW as WorkflowBindingLike<PoWorkflowParams>;
   }
-  return binding;
+  if (isExplicitUnitTestMemoryMode(env)) {
+    testPoWorkflow.setEnvGetter(() => env ?? {});
+    return testPoWorkflow;
+  }
+  throw new Error("PO_APPROVAL_WORKFLOW binding is not configured. Failing closed.");
 }
 
 function withJsonSchema<T extends z.ZodType>(
@@ -426,7 +432,7 @@ async function createAndLaunchPo(
 
   let totalCost = 0;
 
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     const sup = testInvStore.suppliers.get(`${tenant.orgId}:${supplierId}`);
     if (!sup) throw new Error(`Supplier '${supplierId}' was not found for company '${tenant.orgId}'.`);
     const resolvedLines: Array<{ sku: string; quantity: number; unit_cost: number; name: string }> = [];
@@ -692,7 +698,7 @@ const handler = createMcpHandler(() => {
         let reorderPoint = 0;
         const emittedEvents: InventoryEventQueueMessage[] = [];
 
-        if (!hasTenantDatabase(env)) {
+        if (useInMemoryStore(env)) {
           const prod = testInvStore.products.get(`${tenant.orgId}:${sku}`);
           if (!prod) {
             return { content: [{ type: "text", text: `SKU '${sku}' not found for company '${tenant.orgId}'.` }], isError: true };
@@ -972,7 +978,7 @@ const handler = createMcpHandler(() => {
 
         if (!signaledWorkflow) {
           const nextStatus: PoStatus = decision === "approve" ? "sent" : "cancelled";
-          if (!hasTenantDatabase(env)) {
+          if (useInMemoryStore(env)) {
             const rec = testInvStore.purchaseOrders.get(`${tenant.orgId}:${po_id}`);
             if (rec) {
               rec.status = nextStatus;
@@ -1056,7 +1062,7 @@ const handler = createMcpHandler(() => {
           signaledWorkflow = true;
         } catch {
           // Direct fallback for seeded POs without a running Workflow instance
-          if (!hasTenantDatabase(env)) {
+          if (useInMemoryStore(env)) {
             for (const line of po.lines) {
               testInvStore.movements.push({
                 movement_id: `mov_rcpt_${po_id}_${line.sku}`,
@@ -1157,7 +1163,7 @@ const handler = createMcpHandler(() => {
         }
 
         const cleanReason = frameUntrustedText(reason, 200).text;
-        if (!hasTenantDatabase(env)) {
+        if (useInMemoryStore(env)) {
           const rec = testInvStore.purchaseOrders.get(`${tenant.orgId}:${po_id}`);
           if (rec) {
             rec.status = "cancelled";
@@ -1889,105 +1895,17 @@ export default {
     }
 
     if (url.pathname === "/api/auth/oauth2/authorize") {
-      const redirectUri = url.searchParams.get("redirect_uri") || request.headers.get("referer");
-      const state = url.searchParams.get("state") || "";
-
-      if (request.method === "POST") {
-        const form = await request.formData();
-        const roleChoice = String(form.get("role") || "admin");
-        const targetRedirect = String(form.get("redirect_uri") || redirectUri || "");
-        const targetState = String(form.get("state") || state || "");
-        if (!targetRedirect) return new Response("Missing redirect_uri", { status: 400 });
-
-        const code = "auth_code_" + Math.random().toString(36).slice(2, 14);
-        let userId = "user_alice";
-        let orgId = "org_acme";
-        let role = "admin";
-        if (roleChoice === "staff") {
-          userId = "user_bob";
-          role = "member";
-        } else if (roleChoice === "viewer") {
-          userId = "user_viewer";
-          role = "viewer";
-        } else if (roleChoice === "enterprise") {
-          userId = "user_ceo";
-          orgId = "org_enterprise";
-          role = "admin";
-        }
-
-        if (env?.DB) {
-          const nowIso = new Date().toISOString();
-          await env.DB.prepare("INSERT OR IGNORE INTO organization (id, name, slug, createdAt) VALUES (?, ?, ?, ?)")
-            .bind(orgId, orgId === "org_enterprise" ? "Enterprise Supply Co" : "Acme Distribution", orgId, nowIso)
-            .run();
-          await env.DB.prepare("INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, ?, ?)")
-            .bind(userId, userId, `${userId}@example.com`, nowIso, nowIso)
-            .run();
-          await env.DB.prepare("INSERT OR IGNORE INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)")
-            .bind(`mem_${userId}`, orgId, userId, role, nowIso)
-            .run();
-          await env.DB.prepare("INSERT OR REPLACE INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
-            .bind(code, `code_${code}`, JSON.stringify({ userId, orgId, role }), new Date(Date.now() + 300000).toISOString(), nowIso, nowIso)
-            .run();
-        }
-
-        const redir = new URL(targetRedirect);
-        redir.searchParams.set("code", code);
-        if (targetState) redir.searchParams.set("state", targetState);
-        return Response.redirect(redir.toString(), 302);
-      }
-
-      if (!redirectUri) return new Response("Missing redirect_uri", { status: 400 });
-      const safeRedirect = redirectUri.replace(/"/g, "&quot;");
-      const safeState = state.replace(/"/g, "&quot;");
-      return new Response(
-        `<!doctype html><html><head><meta charset="utf-8"><title>Sign in — Stockroom Inventory</title></head><body style="font-family:system-ui,sans-serif;max-width:440px;margin:48px auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;"><h2>Stockroom Inventory Sign-In</h2><p style="color:#4b5563;font-size:14px;">Choose your company and role to connect Claude or Gemini:</p><form method="POST"><input type="hidden" name="redirect_uri" value="${safeRedirect}"/><input type="hidden" name="state" value="${safeState}"/><label style="display:block;margin:10px 0;"><input type="radio" name="role" value="admin" checked/> <strong>Acme Distribution — Warehouse Manager (Admin)</strong></label><label style="display:block;margin:10px 0;"><input type="radio" name="role" value="staff"/> <strong>Acme Distribution — Stockroom Clerk (Staff)</strong></label><label style="display:block;margin:10px 0;"><input type="radio" name="role" value="viewer"/> <strong>Acme Distribution — Read-Only Auditor (Viewer)</strong></label><label style="display:block;margin:10px 0;"><input type="radio" name="role" value="enterprise"/> <strong>Enterprise Supply Co — VP Operations (Admin)</strong></label><button type="submit" style="margin-top:14px;width:100%;padding:10px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Authorize Connection</button></form></body></html>`,
-        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
-      );
+      return handleOAuthAuthorize(request, env, origin);
     }
 
     if (url.pathname === "/api/auth/oauth2/token" && request.method === "POST") {
-      let code = "";
-      try {
-        const ct = request.headers.get("content-type") || "";
-        if (ct.includes("application/json")) {
-          const j = (await request.json()) as any;
-          code = String(j.code || "");
-        } else {
-          const f = await request.formData();
-          code = String(f.get("code") || "");
-        }
-      } catch {}
+      return handleOAuthToken(request, env, origin);
+    }
 
-      let userId = "user_alice";
-      let orgId = "org_acme";
-      let role = "admin";
-      if (env?.DB && code) {
-        const row = await env.DB.prepare("SELECT value FROM verification WHERE id = ? LIMIT 1").bind(code).first();
-        if (row?.value) {
-          const parsed = JSON.parse(String(row.value));
-          userId = parsed.userId || userId;
-          orgId = parsed.orgId || orgId;
-          role = parsed.role || role;
-        }
-      }
-
-      const scopes = defaultScopesForRole(role);
-      const accessToken = await signAccessToken(env, {
-        iss: origin,
-        aud: `${origin}/mcp`,
-        sub: userId,
-        org_id: orgId,
-        role,
-        scope: scopes.join(" "),
-      });
-
-      return Response.json({
-        access_token: accessToken,
-        token_type: "Bearer",
-        expires_in: 3600,
-        scope: scopes.join(" "),
-      });
+    // Pass all other /api/auth/* routes directly to Better Auth (sign-up, sign-in, sessions, organization)
+    if (url.pathname.startsWith("/api/auth/")) {
+      const auth = createBetterAuth(env, origin);
+      return auth.handler(request);
     }
 
     // -----------------------------------------------------------------------
@@ -2009,6 +1927,7 @@ export default {
             "Access-Control-Allow-Origin": reqOrigin,
             "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
             "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, mcp-session-id, MCP-Protocol-Version",
+            "Access-Control-Max-Age": "86400",
             Vary: "Origin",
           },
         });
@@ -2038,15 +1957,7 @@ export default {
       let scopes: string[] = [];
       let tier: "shared" | "enterprise" = "shared";
 
-      if (token === "test_admin") {
-        orgId = "org_acme"; userId = "user_alice"; role = "admin"; scopes = defaultScopesForRole("admin");
-      } else if (token === "test_staff" || token === "test_member") {
-        orgId = "org_acme"; userId = "user_bob"; role = "staff"; scopes = defaultScopesForRole("staff");
-      } else if (token === "test_viewer") {
-        orgId = "org_acme"; userId = "user_viewer"; role = "viewer"; scopes = defaultScopesForRole("viewer");
-      } else if (token === "test_enterprise") {
-        orgId = "org_enterprise"; userId = "user_ceo"; role = "admin"; scopes = defaultScopesForRole("admin"); tier = "enterprise";
-      } else if (token.split(".").length === 3) {
+      if (token.split(".").length === 3) {
         const verified = await verifyAccessToken(env, token, origin);
         if (!verified.ok) return unauthorized(verified.reason);
         orgId = verified.claims.org_id;
@@ -2056,14 +1967,45 @@ export default {
         if (orgId === "org_enterprise") tier = "enterprise";
 
         if (env?.DB) {
-          const member = await env.DB.prepare("SELECT organizationId, role FROM member WHERE userId = ? AND organizationId = ? LIMIT 1")
+          const member = (await env.DB.prepare("SELECT organizationId, role FROM member WHERE userId = ? AND organizationId = ? LIMIT 1")
             .bind(userId, orgId)
-            .first();
+            .first()) as { organizationId: string; role: string } | null;
           if (!member || member.organizationId !== orgId) {
             return unauthorized("User is no longer a member of the organization");
           }
           role = String(member.role || "viewer");
+        } else if (!isExplicitUnitTestMemoryMode(env)) {
+          return unauthorized("Auth database not configured");
         }
+      } else if (env?.DB && token.length >= 20) {
+        // Better Auth session token lookup in D1
+        const sess = (await env.DB.prepare(
+          "SELECT userId, activeOrganizationId, expiresAt FROM session WHERE token = ? LIMIT 1"
+        )
+          .bind(token)
+          .first()) as { userId: string; activeOrganizationId: string | null; expiresAt: string } | null;
+        if (!sess || new Date(sess.expiresAt).getTime() < Date.now()) {
+          return unauthorized("Invalid or expired session token");
+        }
+        const member = (sess.activeOrganizationId
+          ? await env.DB.prepare(
+              "SELECT organizationId, role FROM member WHERE userId = ? AND organizationId = ? LIMIT 1"
+            )
+              .bind(sess.userId, sess.activeOrganizationId)
+              .first()
+          : await env.DB.prepare(
+              "SELECT organizationId, role FROM member WHERE userId = ? ORDER BY createdAt ASC LIMIT 1"
+            )
+              .bind(sess.userId)
+              .first()) as { organizationId: string; role: string } | null;
+        if (!member) {
+          return unauthorized("User does not belong to an active organization");
+        }
+        userId = sess.userId;
+        orgId = member.organizationId;
+        role = String(member.role || "viewer");
+        scopes = defaultScopesForRole(role);
+        if (orgId === "org_enterprise") tier = "enterprise";
       } else {
         return unauthorized("Invalid Bearer token");
       }
@@ -2145,11 +2087,21 @@ export default {
         }
       }
 
+      const normalizedReq = (() => {
+        const accept = request.headers.get("Accept") || "";
+        if (request.method === "POST" && (!accept.includes("application/json") || !accept.includes("text/event-stream"))) {
+          const h = new Headers(request.headers);
+          h.set("Accept", "application/json, text/event-stream");
+          return new Request(request, { headers: h });
+        }
+        return request;
+      })();
+
       const response = await contextStorage.run({ tenant, env, serverOrigin: origin }, () =>
         withSpan(
           inspectedTool ? "mcp.tool" : "mcp.request",
           { env, orgId, userId, requestId, attributes: { method: inspectedMethod, ...(inspectedTool ? { tool: inspectedTool } : {}) } },
-          () => handler(request, env, ctx)
+          () => handler(normalizedReq, env, ctx)
         )
       );
 

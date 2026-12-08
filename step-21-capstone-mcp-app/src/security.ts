@@ -9,7 +9,7 @@
  * - Secret redaction (DATABASE_URL, DIRECT_DATABASE_URL, BETTER_AUTH_SECRET, STRIPE_*)
  * - Tenant-scoped security audit logs (`inv_audit_logs` under Neon forced RLS)
  */
-import { hasTenantDatabase, runTenantTransaction } from "./tenant-db.js";
+import { runTenantTransaction, useInMemoryStore } from "./tenant-db.js";
 
 export type InventoryScope = "inventory:read" | "inventory:write" | "inventory:admin";
 export const ALL_SCOPES: readonly InventoryScope[] = [
@@ -502,7 +502,7 @@ export async function recordAuditLog(
     : null;
   const nowIso = new Date().toISOString();
 
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     testAuditLogStore.logs.unshift({
       audit_id: auditId,
       org_id: entry.orgId,
@@ -547,7 +547,7 @@ export async function listAuditLogsForOrg(
   limit = 25,
   outcomeFilter?: AuditOutcome
 ): Promise<AuditLogEntry[]> {
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     return testAuditLogStore.logs
       .filter((l) => l.org_id === orgId && (!outcomeFilter || l.outcome === outcomeFilter))
       .slice(0, limit);

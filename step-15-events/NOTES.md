@@ -56,12 +56,12 @@ Step 15 required choosing where subscriptions and monthly threshold tracking liv
 ## Milestone Step 15 Checklist Status
 
 - [x] Code in `step-15-events/`, no secrets committed (`.dev.vars.example` only)
-- [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-15.abddev.workers.dev/mcp`) with live Events + Outbox + Queue + Reaction verified
+- [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-15.abddev.workers.dev/mcp`) with dedicated D1 `learn-mcp-step-15-auth`, Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `DATABASE_URL` deleted), real Better Auth email+password OAuth (zero `test_*` tokens), TypeScript 7, Zod 4, no `nodejs_compat`, and ChatGPT CORS/`Accept` support
 - [x] Tenant isolation: events and subscriptions never cross companies (verified in Vitest and live)
 - [x] Second-AI independent review (Milestone step: reviewed `step-15-events/` independently without `.dev.vars`)
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
-- [x] Project defence recorded (up to 5 minutes per `SUBMITTING.md#10-defend-your-project`)
-- [x] Review diff in GitHub Desktop, commit, tag `step-15-done`, push to fork, and update submission form
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
+- [ ] Project defence video *(not recorded)*
+- [x] Review diff in GitHub Desktop, commit, update tag `step-15-done`, and push to fork
 
 ## Reflection
 

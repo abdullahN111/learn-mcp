@@ -61,12 +61,12 @@ Post-rollback verification: Smoke & Cross-Client Verification (https://learn-mcp
 ## Milestone Step 18 Submission Checklist Status
 
 - [x] Code, multi-environment `wrangler.jsonc`, `RELEASE.md`, `CHANGELOG.md`, `CROSS_CLIENT_TEST_PLAN.md`, `scripts/smoke-test.mjs`, and `.github/workflows/step-18-cd.yml` in place; no secrets committed (`.dev.vars.example` only)
-- [x] Deployed to Cloudflare Workers in both staging (`https://learn-mcp-step-18-staging.abddev.workers.dev/mcp`) and production (`https://learn-mcp-step-18.abddev.workers.dev/mcp`) with `12/12` smoke checks, `30/30` live evals, and verified practice rollback
+- [x] Deployed to Cloudflare Workers in both staging (`https://learn-mcp-step-18-staging.abddev.workers.dev/mcp`, dedicated D1 `learn-mcp-step-18-staging-auth`) and production (`https://learn-mcp-step-18.abddev.workers.dev/mcp`, dedicated D1 `learn-mcp-step-18-auth`) with Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `DATABASE_URL` deleted), real Better Auth email+password OAuth (zero `test_*` tokens), TypeScript 7, Zod 4, no `nodejs_compat`, and verified practice rollback
 - [x] Tenant isolation: cross-tenant suite passes in CI and live against both staging and production, with isolated queues and workflows per environment
 - [x] Second-AI independent review (Milestone step: reviewed `step-18-deploy-and-test/` independently without `.dev.vars`)
-- [x] Project defence recorded (up to five minutes per `SUBMITTING.md#10-defend-your-project`)
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
-- [x] Review diff in GitHub Desktop, commit, tag `step-18-done`, push to fork, and update submission form
+- [ ] Project defence video *(not recorded)*
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
+- [x] Review diff in GitHub Desktop, commit, update tag `step-18-done`, and push to fork
 
 ## Reflection
 

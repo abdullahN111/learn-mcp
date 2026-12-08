@@ -1,18 +1,29 @@
 #!/usr/bin/env node
 /**
  * Retrieval Precision, Citation & Cross-Tenant Abstention Eval Runner (Step 21 Capstone)
- * Runs against live `/mcp` (`--live`) or verifies the eval dataset structure locally.
+ * Authenticates via real Better Auth email+password sign-in (never hardcoded test tokens).
  */
 import fs from "node:fs";
 import path from "node:path";
 
 const live = process.argv.includes("--live");
-const baseUrl = process.env.EVAL_MCP_URL || "https://learn-mcp-step-21.abddev.workers.dev/mcp";
+const baseOrigin = (process.env.EVAL_BASE_URL || "https://learn-mcp-step-21.abddev.workers.dev").replace(/\/mcp\/?$/, "").replace(/\/+$/, "");
+const mcpUrl = `${baseOrigin}/mcp`;
 const cases = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "evals/retrieval-evals.json"), "utf8"));
 
-async function queryLive(org, query) {
-  const token = org === "org_enterprise" ? "test_enterprise" : "test_admin";
-  const res = await fetch(baseUrl, {
+async function signIn(email, password) {
+  const res = await fetch(`${baseOrigin}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: baseOrigin },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.token) throw new Error(`Sign-in failed for ${email}: HTTP ${res.status}`);
+  return data.token;
+}
+
+async function queryLive(token, query) {
+  const res = await fetch(mcpUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -34,7 +45,14 @@ async function queryLive(org, query) {
 }
 
 async function main() {
-  console.log(`Loaded ${cases.length} retrieval & abstention eval cases (${live ? baseUrl : "schema-check"}).`);
+  console.log(`Loaded ${cases.length} retrieval & abstention eval cases (${live ? mcpUrl : "schema-check"}).`);
+  let tokens = {};
+  if (live) {
+    tokens = {
+      org_acme: await signIn("alice@acme.example.com", "StockroomAcme2026!"),
+      org_enterprise: await signIn("ceo@enterprise.example.com", "StockroomEnt2026!"),
+    };
+  }
   let passed = 0;
   for (const c of cases) {
     if (!live) {
@@ -43,7 +61,7 @@ async function main() {
       console.log(`  [${valid ? "PASS" : "FAIL"}] ${c.id} (${c.org}) expect_abstain=${c.expect_abstain}`);
       continue;
     }
-    const out = await queryLive(c.org, c.query);
+    const out = await queryLive(tokens[c.org], c.query);
     const abstainOk = out.abstained === c.expect_abstain;
     const docOk = c.expect_abstain
       ? (out.citations?.length ?? 0) === 0

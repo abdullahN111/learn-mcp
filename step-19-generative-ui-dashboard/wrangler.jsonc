@@ -1,8 +1,7 @@
 {
   "name": "learn-mcp-step-19",
   "main": "src/index.ts",
-  "compatibility_date": "2025-03-10",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_date": "2026-12-08",
   "vars": {
     "APP_ENV": "production",
     "SERVER_VERSION": "1.19.0",
@@ -15,8 +14,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "learn-mcp-auth-db",
-      "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+      "database_name": "learn-mcp-step-19-auth",
+      "database_id": "a591941b-52d3-48d0-a911-e009493d69ec"
     }
   ],
   "durable_objects": {
@@ -30,7 +29,9 @@
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["UserState"]
+      "new_sqlite_classes": [
+        "UserState"
+      ]
     }
   ],
   "queues": {
@@ -95,8 +96,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "learn-mcp-auth-db",
-          "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+          "database_name": "learn-mcp-step-19-auth",
+          "database_id": "a591941b-52d3-48d0-a911-e009493d69ec"
         }
       ],
       "durable_objects": {
@@ -125,6 +126,12 @@
           "binding": "SALES_REPORT_WORKFLOW",
           "class_name": "GenerateSalesReportWorkflow"
         }
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "1f456bd1c54441b7a3283f5392b9cf89"
+        }
       ]
     },
     "production": {
@@ -141,8 +148,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "learn-mcp-auth-db",
-          "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+          "database_name": "learn-mcp-step-19-auth",
+          "database_id": "a591941b-52d3-48d0-a911-e009493d69ec"
         }
       ],
       "durable_objects": {
@@ -199,7 +206,19 @@
           "binding": "SALES_REPORT_WORKFLOW",
           "class_name": "GenerateSalesReportWorkflow"
         }
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "1f456bd1c54441b7a3283f5392b9cf89"
+        }
       ]
     }
-  }
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "1f456bd1c54441b7a3283f5392b9cf89"
+    }
+  ]
 }

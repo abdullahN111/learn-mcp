@@ -21,7 +21,8 @@ By the end I want to understand how transaction-scoped PostgreSQL Row-Level Secu
   | **Security & Tenant Isolation** | **9.5 / 10** | Every query runs inside `forTenant` with `set_config('app.tenant_id', $1, true)` so pooled connections never carry tenant state across requests; rollback executes on any transaction error. |
   | **Code Clarity** | **9.5 / 10** | Single `forTenant` transaction helper keeps tool handlers readable and enforces consistent RLS lifecycle handling. |
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
+- **Examination Board Remediation Updates (v2.0):** Committed explicit forced-RLS migration [`migrations/002_rls.sql`](./migrations/002_rls.sql) + [`scripts/migrate-rls.js`](./scripts/migrate-rls.js) (`ENABLE` + `FORCE ROW LEVEL SECURITY` with `USING` and `WITH CHECK`); moved Worker to Cloudflare Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `stockroom_app` `NOBYPASSRLS`, `pg@8.23.1`, `DATABASE_URL` deleted from Worker, fail-closed); wired real Better Auth (`better-auth@1.7.30` + `organization()`, zero hardcoded `test_*` tokens); upgraded to `@modelcontextprotocol/server@2.4.0`, Zod 4, TypeScript 7, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), and ChatGPT CORS/`Accept` support. *(Per `docs/costs-and-cleanup.md` 10-D1 free-plan cap, intermediate step 06 uses `learn-mcp-auth-db`.)*
 
 ## Reflection
 - **Learned:** How to combine Cloudflare Hyperdrive connection pooling with transaction-scoped RLS (`set_config` with `is_local = true`) to securely isolate multi-tenant data in PostgreSQL without leaking session state across pooled connections.

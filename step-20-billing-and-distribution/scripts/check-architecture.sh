@@ -77,7 +77,7 @@ echo "Running Stockroom architecture checks in $STEP_ROOT ..."
 run_grep_check \
   "RULE-1A" \
   "Only src/tenant-db.ts may import @neondatabase/serverless" \
-  "@neondatabase/serverless" \
+  "@neondatabase/serverless|from [\"\']pg[\"\']" \
   "$SRC_DIR" \
   --include="*.ts" \
   --exclude="tenant-db.ts" \
@@ -112,6 +112,7 @@ run_grep_check \
   --include="*.ts" \
   --exclude="tenant-db.ts" \
   --exclude="security.ts" \
+  --exclude="auth.ts" \
   --exclude="billing.ts" \
   --exclude="*.test.ts"
 
@@ -142,7 +143,17 @@ run_grep_check \
   --include="*.tsx"
 
 if [ "$VIOLATIONS" -gt 0 ]; then
-  echo ""
+  
+# Rule 6: Zero hardcoded static test tokens in production src/
+run_grep_check \
+  "RULE-6" \
+  "No hardcoded static test tokens (test_admin/test_staff/test_member/test_viewer/test_enterprise) in production src/" \
+  "\b(test_admin|test_staff|test_member|test_viewer|test_enterprise)\b" \
+  "$SRC_DIR" \
+  --include="*.ts" \
+  --exclude="*.test.ts"
+
+echo ""
   echo "Architecture check FAILED with $VIOLATIONS rule violation(s). See ARCHITECTURE.md." >&2
   exit 1
 fi

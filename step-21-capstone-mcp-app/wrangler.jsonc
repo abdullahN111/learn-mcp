@@ -2,23 +2,28 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "learn-mcp-step-21",
   "main": "src/index.ts",
-  "compatibility_date": "2026-12-05",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_date": "2026-12-08",
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
   },
   "vars": {
     "APP_ENV": "production",
-    "SERVER_VERSION": "2.0.0",
+    "SERVER_VERSION": "2.1.0",
     "ALLOWED_CUSTOM_ORIGINS": "",
     "CHATGPT_NON_MONETIZED": "false"
   },
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "learn-mcp-auth-db",
-      "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+      "database_name": "learn-mcp-step-21-auth",
+      "database_id": "2a139959-d926-4892-b923-0f8ad213fbdb"
+    }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "1f456bd1c54441b7a3283f5392b9cf89"
     }
   ],
   "durable_objects": {
@@ -85,15 +90,21 @@
       "name": "learn-mcp-step-21-staging",
       "vars": {
         "APP_ENV": "staging",
-        "SERVER_VERSION": "2.0.0-staging",
+        "SERVER_VERSION": "2.1.0-staging",
         "ALLOWED_CUSTOM_ORIGINS": "",
         "CHATGPT_NON_MONETIZED": "false"
       },
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "learn-mcp-auth-db",
-          "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+          "database_name": "learn-mcp-step-21-auth",
+          "database_id": "2a139959-d926-4892-b923-0f8ad213fbdb"
+        }
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "1f456bd1c54441b7a3283f5392b9cf89"
         }
       ],
       "durable_objects": {
@@ -128,15 +139,21 @@
       "name": "learn-mcp-step-21-chatgpt",
       "vars": {
         "APP_ENV": "production-chatgpt",
-        "SERVER_VERSION": "2.0.0-chatgpt",
+        "SERVER_VERSION": "2.1.0-chatgpt",
         "ALLOWED_CUSTOM_ORIGINS": "",
         "CHATGPT_NON_MONETIZED": "true"
       },
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "learn-mcp-auth-db",
-          "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+          "database_name": "learn-mcp-step-21-auth",
+          "database_id": "2a139959-d926-4892-b923-0f8ad213fbdb"
+        }
+      ],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "1f456bd1c54441b7a3283f5392b9cf89"
         }
       ],
       "durable_objects": {

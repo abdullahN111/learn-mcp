@@ -1,3 +1,4 @@
+import "./zod-bootstrap.js";
 import {
   acceptedContent,
   CLIENT_CAPABILITIES_META_KEY,
@@ -18,7 +19,7 @@ import {
   withSpan,
 } from "./observability.js";
 import { z } from "zod/v4";
-import { getAuth } from "./auth.js";
+import { createBetterAuth, handleOAuthAuthorize, handleOAuthToken } from "./auth.js";
 import {
   ORDER_FORM_HTML,
   ORDERS_TABLE_HTML,
@@ -332,7 +333,7 @@ async function enforceWriteRateLimit(toolName = "write_tool"): Promise<
       response: {
         content: [
           {
-            type: "text",
+            type: "text" as const,
             text: `Rate limit exceeded: at most ${rateLimit.limit} write-tool calls per minute per user. Please wait ${rateLimit.retryAfterSeconds} second(s) and try again (resets at ${rateLimit.resetAt}).`,
           },
         ],
@@ -379,7 +380,7 @@ async function enforceReadRateLimit(toolName = "read_tool"): Promise<
       response: {
         content: [
           {
-            type: "text",
+            type: "text" as const,
             text: `Read rate limit exceeded: at most ${rateLimit.limit} read-tool calls per minute per user. Please wait ${rateLimit.retryAfterSeconds} second(s) and try again.`,
           },
         ],
@@ -448,7 +449,7 @@ async function requireSealedConfirmation(params: {
       return {
         confirmed: false,
         result: {
-          content: [{ type: "text", text: `Confirmation refused: ${verified.reason}` }],
+          content: [{ type: "text" as const, text: `Confirmation refused: ${verified.reason}` }],
           isError: true,
         },
       };
@@ -469,7 +470,7 @@ async function requireSealedConfirmation(params: {
       return {
         confirmed: false,
         result: {
-          content: [{ type: "text", text: `Confirmation refused: ${reason}` }],
+          content: [{ type: "text" as const, text: `Confirmation refused: ${reason}` }],
           isError: true,
         },
       };
@@ -508,7 +509,7 @@ async function requireSealedConfirmation(params: {
       return {
         confirmed: false,
         result: {
-          content: [{ type: "text", text: `Confirmation refused: ${verified.reason}` }],
+          content: [{ type: "text" as const, text: `Confirmation refused: ${verified.reason}` }],
           isError: true,
         },
       };
@@ -528,7 +529,7 @@ async function requireSealedConfirmation(params: {
       return {
         confirmed: false,
         result: {
-          content: [{ type: "text", text: `Confirmation refused: ${reason}` }],
+          content: [{ type: "text" as const, text: `Confirmation refused: ${reason}` }],
           isError: true,
         },
       };
@@ -607,7 +608,7 @@ async function requireSealedConfirmation(params: {
   return {
     confirmed: false,
     result: {
-      content: [{ type: "text", text: JSON.stringify(fallbackPayload) }],
+      content: [{ type: "text" as const, text: JSON.stringify(fallbackPayload) }],
       structuredContent: fallbackPayload,
     },
   };
@@ -1239,7 +1240,7 @@ const handler = createMcpHandler(() => {
             outcome: "denied",
             reason: authz.reason,
           });
-          return { content: [{ type: "text", text: authz.reason }], isError: true };
+          return { content: [{ type: "text" as const, text: authz.reason }], isError: true };
         }
 
         const safeReason = sanitizeUntrustedText(reason, 200);
@@ -1322,12 +1323,12 @@ const handler = createMcpHandler(() => {
           rate_limit: { limit: rateLimit.limit, remaining: rateLimit.remaining, resetAt: rateLimit.resetAt },
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error cancelling order: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error cancelling order: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -1372,7 +1373,7 @@ const handler = createMcpHandler(() => {
             outcome: "denied",
             reason: authz.reason,
           });
-          return { content: [{ type: "text", text: authz.reason }], isError: true };
+          return { content: [{ type: "text" as const, text: authz.reason }], isError: true };
         }
 
         const logs = await listAuditLogsForOrg(store?.env, tenant.orgId, {
@@ -1388,12 +1389,12 @@ const handler = createMcpHandler(() => {
           cacheScope: "private",
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error reading audit logs: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error reading audit logs: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -1466,12 +1467,12 @@ const handler = createMcpHandler(() => {
         };
 
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error listing recent events: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error listing recent events: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -1534,13 +1535,13 @@ const handler = createMcpHandler(() => {
         if (action === "set_threshold") {
           if (tenant.role.toLowerCase() !== "admin") {
             return {
-              content: [{ type: "text", text: "Forbidden: only a company admin can change the monthly revenue threshold." }],
+              content: [{ type: "text" as const, text: "Forbidden: only a company admin can change the monthly revenue threshold." }],
               isError: true,
             };
           }
           if (monthly_threshold === undefined) {
             return {
-              content: [{ type: "text", text: "Provide monthly_threshold (positive USD amount) for action 'set_threshold'." }],
+              content: [{ type: "text" as const, text: "Provide monthly_threshold (positive USD amount) for action 'set_threshold'." }],
               isError: true,
             };
           }
@@ -1551,7 +1552,7 @@ const handler = createMcpHandler(() => {
             rate_limit: { limit: rateLimit.limit, remaining: rateLimit.remaining, resetAt: rateLimit.resetAt },
           };
           return {
-            content: [{ type: "text", text: JSON.stringify(payload) }],
+            content: [{ type: "text" as const, text: JSON.stringify(payload) }],
             structuredContent: payload,
           };
         }
@@ -1559,7 +1560,7 @@ const handler = createMcpHandler(() => {
         if (action === "unsubscribe") {
           if (!subscription_id) {
             return {
-              content: [{ type: "text", text: "Provide subscription_id for action 'unsubscribe'." }],
+              content: [{ type: "text" as const, text: "Provide subscription_id for action 'unsubscribe'." }],
               isError: true,
             };
           }
@@ -1576,7 +1577,7 @@ const handler = createMcpHandler(() => {
             rate_limit: { limit: rateLimit.limit, remaining: rateLimit.remaining, resetAt: rateLimit.resetAt },
           };
           return {
-            content: [{ type: "text", text: JSON.stringify(payload) }],
+            content: [{ type: "text" as const, text: JSON.stringify(payload) }],
             structuredContent: payload,
           };
         }
@@ -1584,13 +1585,13 @@ const handler = createMcpHandler(() => {
         // action === "subscribe"
         if (!event_types || event_types.length === 0) {
           return {
-            content: [{ type: "text", text: "Provide event_types (e.g. ['order.created', 'sales.threshold_reached']) for action 'subscribe'." }],
+            content: [{ type: "text" as const, text: "Provide event_types (e.g. ['order.created', 'sales.threshold_reached']) for action 'subscribe'." }],
             isError: true,
           };
         }
         if (monthly_threshold !== undefined && tenant.role.toLowerCase() !== "admin") {
           return {
-            content: [{ type: "text", text: "Forbidden: only a company admin can update monthly_threshold." }],
+            content: [{ type: "text" as const, text: "Forbidden: only a company admin can update monthly_threshold." }],
             isError: true,
           };
         }
@@ -1599,14 +1600,14 @@ const handler = createMcpHandler(() => {
         if (delivery_mode === "webhook") {
           if (!webhook_url) {
             return {
-              content: [{ type: "text", text: "webhook_url is required when delivery_mode is 'webhook'." }],
+              content: [{ type: "text" as const, text: "webhook_url is required when delivery_mode is 'webhook'." }],
               isError: true,
             };
           }
           const check = validateWebhookUrl(webhook_url);
           if (!check.ok) {
             return {
-              content: [{ type: "text", text: `Rejected webhook_url: ${check.reason}` }],
+              content: [{ type: "text" as const, text: `Rejected webhook_url: ${check.reason}` }],
               isError: true,
             };
           }
@@ -1631,12 +1632,12 @@ const handler = createMcpHandler(() => {
           rate_limit: { limit: rateLimit.limit, remaining: rateLimit.remaining, resetAt: rateLimit.resetAt },
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error configuring event subscription: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error configuring event subscription: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -1668,7 +1669,7 @@ const handler = createMcpHandler(() => {
         const event = await getEventByIdForOrg(store?.env, resolveUserStateNamespace(), tenant.orgId, event_id);
         if (!event) {
           return {
-            content: [{ type: "text", text: `Event '${event_id}' was not found for your company.` }],
+            content: [{ type: "text" as const, text: `Event '${event_id}' was not found for your company.` }],
             isError: true,
           };
         }
@@ -1696,7 +1697,7 @@ const handler = createMcpHandler(() => {
             next_action: `Triggered by threshold event '${event.event_id}' ($${event.payload?.monthly_total} >= $${event.payload?.threshold}). Poll get_report_status or approve_report once ready.`,
           };
           return {
-            content: [{ type: "text", text: JSON.stringify(payload) }],
+            content: [{ type: "text" as const, text: JSON.stringify(payload) }],
             structuredContent: payload,
             _meta: {
               [RELATED_TASK_META_KEY]: { taskId: launched.reportId },
@@ -1751,13 +1752,13 @@ const handler = createMcpHandler(() => {
           event_payload: event.payload,
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
           _meta: { ui: { resourceUri: SALES_CHART_URI } },
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error reacting to sales event: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error reacting to sales event: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -1811,7 +1812,7 @@ const handler = createMcpHandler(() => {
           // Standard MCP Tasks CreateTaskResult with text fallback for SDK v2.4 CallToolResult validation
           const task = mapReportToMcpTask(record, "running");
           return {
-            content: [{ type: "text", text: JSON.stringify({ task }) }],
+            content: [{ type: "text" as const, text: JSON.stringify({ task }) }],
             task,
             _meta: {
               [RELATED_TASK_META_KEY]: { taskId: reportId },
@@ -1845,7 +1846,7 @@ const handler = createMcpHandler(() => {
         };
 
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
           _meta: {
             [RELATED_TASK_META_KEY]: { taskId: reportId },
@@ -1854,7 +1855,7 @@ const handler = createMcpHandler(() => {
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error generating sales report: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error generating sales report: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -1919,13 +1920,13 @@ const handler = createMcpHandler(() => {
         };
 
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
           _meta: { ui: { resourceUri: TASK_STATUS_URI } },
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error starting sales report: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error starting sales report: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -1958,7 +1959,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: `Report '${report_id}' was not found for your company.`,
               },
             ],
@@ -2044,7 +2045,7 @@ const handler = createMcpHandler(() => {
         };
 
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
           _meta: {
             [RELATED_TASK_META_KEY]: { taskId: report.report_id },
@@ -2053,7 +2054,7 @@ const handler = createMcpHandler(() => {
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error fetching report status: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error fetching report status: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -2085,19 +2086,19 @@ const handler = createMcpHandler(() => {
         const report = await getReportForOrg(store?.env, tenant.orgId, report_id);
         if (!report) {
           return {
-            content: [{ type: "text", text: `Report '${report_id}' was not found for your company.` }],
+            content: [{ type: "text" as const, text: `Report '${report_id}' was not found for your company.` }],
             isError: true,
           };
         }
         if (report.user_id !== tenant.userId) {
           return {
-            content: [{ type: "text", text: `Report '${report_id}' can only be confirmed by the user who started it.` }],
+            content: [{ type: "text" as const, text: `Report '${report_id}' can only be confirmed by the user who started it.` }],
             isError: true,
           };
         }
         if (report.status !== "input_required") {
           return {
-            content: [{ type: "text", text: `Report '${report_id}' is '${report.status}', not 'input_required'.` }],
+            content: [{ type: "text" as const, text: `Report '${report_id}' is '${report.status}', not 'input_required'.` }],
             isError: true,
           };
         }
@@ -2112,7 +2113,7 @@ const handler = createMcpHandler(() => {
           const reason = `Cancelled while waiting for input: ${memberCheck.reason}`;
           await markReportCancelled(store?.env, tenant.orgId, report_id, tenant.userId, reason);
           return {
-            content: [{ type: "text", text: reason }],
+            content: [{ type: "text" as const, text: reason }],
             structuredContent: { report_id, status: "cancelled", refusal_reason: reason },
             isError: true,
           };
@@ -2145,12 +2146,12 @@ const handler = createMcpHandler(() => {
           },
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error confirming sales report: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error confirming sales report: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -2195,7 +2196,7 @@ const handler = createMcpHandler(() => {
         const report = await getReportForOrg(store?.env, tenant.orgId, report_id);
         if (!report) {
           return {
-            content: [{ type: "text", text: `Report '${report_id}' was not found for your company.` }],
+            content: [{ type: "text" as const, text: `Report '${report_id}' was not found for your company.` }],
             isError: true,
           };
         }
@@ -2203,7 +2204,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: `Forbidden: only the user who started report '${report_id}' or a company admin can cancel it.`,
               },
             ],
@@ -2212,7 +2213,7 @@ const handler = createMcpHandler(() => {
         }
         if (isTerminalReportStatus(report.status)) {
           return {
-            content: [{ type: "text", text: `Report '${report_id}' is already '${report.status}' and cannot be cancelled.` }],
+            content: [{ type: "text" as const, text: `Report '${report_id}' is already '${report.status}' and cannot be cancelled.` }],
             isError: true,
           };
         }
@@ -2260,12 +2261,12 @@ const handler = createMcpHandler(() => {
           },
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error cancelling sales report: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error cancelling sales report: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -2303,7 +2304,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: `Forbidden: only a company admin can approve or reject sales reports (your current role is '${tenant.role}').`,
               },
             ],
@@ -2316,7 +2317,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: `Report '${report_id}' was not found for your company.`,
               },
             ],
@@ -2328,7 +2329,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: `Forbidden: only the user who started report '${report_id}' or a company admin can cancel it.`,
               },
             ],
@@ -2339,7 +2340,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: `Report '${report_id}' is already in terminal status '${report.status}' and cannot be approved.`,
               },
             ],
@@ -2380,12 +2381,12 @@ const handler = createMcpHandler(() => {
         };
 
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error approving sales report: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error approving sales report: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -2424,7 +2425,7 @@ const handler = createMcpHandler(() => {
         const allowedRoles = new Set(["admin", "member"]);
         if (!allowedRoles.has(tenant.role.toLowerCase())) {
           return {
-            content: [{ type: "text", text: `Forbidden: role '${tenant.role}' is not permitted to import orders.` }],
+            content: [{ type: "text" as const, text: `Forbidden: role '${tenant.role}' is not permitted to import orders.` }],
             isError: true,
           };
         }
@@ -2501,12 +2502,12 @@ const handler = createMcpHandler(() => {
         };
 
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error starting bulk import: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error starting bulk import: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -2538,7 +2539,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: `Import '${import_id}' was not found for the signed-in user.`,
               },
             ],
@@ -2547,12 +2548,12 @@ const handler = createMcpHandler(() => {
         }
 
         return {
-          content: [{ type: "text", text: JSON.stringify(status) }],
+          content: [{ type: "text" as const, text: JSON.stringify(status) }],
           structuredContent: status as unknown as Record<string, unknown>,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error fetching import status: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error fetching import status: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -2615,11 +2616,11 @@ const handler = createMcpHandler(() => {
           },
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error updating draft: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error updating draft: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -2644,11 +2645,11 @@ const handler = createMcpHandler(() => {
           ...view,
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error reading draft: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error reading draft: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -2717,11 +2718,11 @@ const handler = createMcpHandler(() => {
           },
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error clearing draft: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error clearing draft: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -2745,7 +2746,7 @@ const handler = createMcpHandler(() => {
 
         if (!draft) {
           return {
-            content: [{ type: "text", text: "Cannot submit: you have no active draft order. Use add_to_draft first." }],
+            content: [{ type: "text" as const, text: "Cannot submit: you have no active draft order. Use add_to_draft first." }],
             isError: true,
           };
         }
@@ -2753,7 +2754,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: "Cannot submit: draft order is missing a customer_id. Call add_to_draft with customer_id first.",
               },
             ],
@@ -2764,7 +2765,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: "Cannot submit: draft order has no line items. Call add_to_draft with items first.",
               },
             ],
@@ -2785,14 +2786,14 @@ const handler = createMcpHandler(() => {
           },
         };
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `Error submitting draft (your draft was preserved): ${errorMessage(error)}`,
             },
           ],
@@ -2835,7 +2836,7 @@ const handler = createMcpHandler(() => {
         const { tenant } = limitCheck;
         if (tenant.role !== "admin") {
           return {
-            content: [{ type: "text", text: "Forbidden: Admin role required to update company playbook settings." }],
+            content: [{ type: "text" as const, text: "Forbidden: Admin role required to update company playbook settings." }],
             isError: true,
           };
         }
@@ -2897,12 +2898,12 @@ const handler = createMcpHandler(() => {
         };
 
         return {
-          content: [{ type: "text", text: JSON.stringify(payload) }],
+          content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           structuredContent: payload,
         };
       } catch (error: unknown) {
         return {
-          content: [{ type: "text", text: `Error updating company playbook: ${errorMessage(error)}` }],
+          content: [{ type: "text" as const, text: `Error updating company playbook: ${errorMessage(error)}` }],
           isError: true,
         };
       }
@@ -3028,11 +3029,11 @@ const handler = createMcpHandler(() => {
         }
 
         return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
           structuredContent: result,
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error listing orders: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error listing orders: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -3161,11 +3162,11 @@ const handler = createMcpHandler(() => {
         );
 
         return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
           structuredContent: result,
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error generating sales summary: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error generating sales summary: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -3222,11 +3223,11 @@ const handler = createMcpHandler(() => {
         );
 
         return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
           structuredContent: result,
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error opening order form: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error opening order form: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -3272,11 +3273,11 @@ const handler = createMcpHandler(() => {
           metadata: { order_id: created.order_id, item_count: created.item_count, total_amount: created.total_amount },
         });
         return {
-          content: [{ type: "text", text: JSON.stringify(created) }],
+          content: [{ type: "text" as const, text: JSON.stringify(created) }],
           structuredContent: created,
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error creating order: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error creating order: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -3336,7 +3337,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: "Abstained: No matching sales policy passages found above the similarity threshold.",
               },
             ],
@@ -3351,7 +3352,7 @@ const handler = createMcpHandler(() => {
         return {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `${UNTRUSTED_DATA_NOTICE}\nFound ${safeMatches.length} matching policy passage(s):\n${JSON.stringify(safeMatches, null, 2)}`,
             },
           ],
@@ -3362,7 +3363,7 @@ const handler = createMcpHandler(() => {
           },
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error searching policy: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error searching policy: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -3423,7 +3424,7 @@ const handler = createMcpHandler(() => {
         return {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `${UNTRUSTED_DATA_NOTICE}\nMatching products:\n${JSON.stringify(safeRows, null, 2)}`,
             },
           ],
@@ -3434,7 +3435,7 @@ const handler = createMcpHandler(() => {
           },
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error finding products: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error finding products: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
@@ -3461,7 +3462,7 @@ const handler = createMcpHandler(() => {
         const store = contextStorage.getStore();
         const { tenant } = limitCheck;
         if (tenant.role !== "admin") {
-          return { content: [{ type: "text", text: "Forbidden: Admin role required" }], isError: true };
+          return { content: [{ type: "text" as const, text: "Forbidden: Admin role required" }], isError: true };
         }
 
         const lines = text.split("\n").filter((l) => l.trim().length > 0);
@@ -3487,20 +3488,22 @@ const handler = createMcpHandler(() => {
         return {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `Successfully added policy document '${document_id}' with ${lines.length} passages.`,
             },
           ],
           structuredContent: { document_id, passagesCount: lines.length },
         };
       } catch (error: unknown) {
-        return { content: [{ type: "text", text: `Error adding document: ${errorMessage(error)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error adding document: ${errorMessage(error)}` }], isError: true };
       }
     }
   );
 
   return server;
-});
+},
+  { allowedOriginHostnames: "*" }
+);
 
 function withPrivateCacheControl(response: Response): Response {
   const headers = new Headers(response.headers);
@@ -3574,173 +3577,38 @@ export default {
     }
 
     if (url.pathname === "/api/auth/oauth2/authorize") {
-      const redirectUri = url.searchParams.get("redirect_uri") || request.headers.get("referer");
-      const state = url.searchParams.get("state") || "";
-
-      if (request.method === "POST") {
-        const formData = await request.formData();
-        const roleChoice = formData.get("role") || "admin";
-        const targetRedirect = formData.get("redirect_uri") || redirectUri;
-        const targetState = formData.get("state") || state;
-
-        if (!targetRedirect) return new Response("Missing redirect_uri", { status: 400 });
-
-        const code = "auth_code_" + Math.random().toString(36).substring(2, 15);
-
-        if (env?.DB) {
-          try {
-            let userId = "user_alice";
-            let orgId = "org_acme";
-            let role = "admin";
-
-            if (roleChoice === "member") {
-              userId = "user_bob";
-              role = "member";
-            } else if (roleChoice === "enterprise") {
-              userId = "user_ceo";
-              orgId = "org_enterprise";
-              role = "admin";
-            }
-
-            await env.DB.prepare(
-              "INSERT OR IGNORE INTO organization (id, name, slug, createdAt) VALUES (?, ?, ?, ?)"
-            )
-              .bind(orgId, orgId === "org_enterprise" ? "Enterprise Corp" : "Acme Corp", orgId, new Date().toISOString())
-              .run();
-            await env.DB.prepare(
-              "INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, ?, ?)"
-            )
-              .bind(userId, userId, `${userId}@example.com`, new Date().toISOString(), new Date().toISOString())
-              .run();
-            await env.DB.prepare(
-              "INSERT OR IGNORE INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)"
-            )
-              .bind(`mem_${userId}`, orgId, userId, role, new Date().toISOString())
-              .run();
-
-            await env.DB.prepare(
-              "INSERT OR REPLACE INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)"
-            )
-              .bind(
-                code,
-                `code_${code}`,
-                JSON.stringify({ userId, orgId, role }),
-                new Date(Date.now() + 300000).toISOString(),
-                new Date().toISOString(),
-                new Date().toISOString()
-              )
-              .run();
-          } catch (err) {
-            console.error("Failed to seed auth code in D1:", err);
-          }
-        }
-
-        const redirectUrl = new URL(String(targetRedirect));
-        redirectUrl.searchParams.set("code", code);
-        if (targetState) redirectUrl.searchParams.set("state", String(targetState));
-        return Response.redirect(redirectUrl.toString(), 302);
-      }
-
-      if (!redirectUri) return new Response("Missing redirect_uri", { status: 400 });
-
-      const html = `<!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="utf-8">
-          <title>Stockroom Sign In - Testing & Observability</title>
-          <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f6f8; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-            .card { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 400px; text-align: center; }
-            h2 { color: #111; margin-bottom: 24px; }
-            button { width: 100%; padding: 12px; margin: 10px 0; border: none; border-radius: 6px; font-size: 16px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
-            .btn-admin { background: #2563eb; color: white; }
-            .btn-admin:hover { background: #1d4ed8; }
-            .btn-member { background: #4b5563; color: white; }
-            .btn-member:hover { background: #374151; }
-            .btn-enterprise { background: #7c3aed; color: white; }
-            .btn-enterprise:hover { background: #6d28d9; }
-          </style>
-        </head>
-        <body>
-          <div class="card">
-            <h2>Sign in to Stockroom</h2>
-            <form method="POST">
-              <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}" />
-              <input type="hidden" name="state" value="${escapeHtml(state)}" />
-              <button type="submit" name="role" value="admin" class="btn-admin">Sign in as Admin (Acme Corp)</button>
-              <button type="submit" name="role" value="member" class="btn-member">Sign in as Member (Acme Corp)</button>
-              <button type="submit" name="role" value="enterprise" class="btn-enterprise">Sign in as Enterprise CEO (Enterprise Corp)</button>
-            </form>
-          </div>
-        </body>
-      </html>`;
-
-      return new Response(html, { headers: { "Content-Type": "text/html" } });
+      return handleOAuthAuthorize(request, env, origin);
     }
 
     if (url.pathname === "/api/auth/oauth2/token" && request.method === "POST") {
-      let code = "";
-      try {
-        const contentType = request.headers.get("content-type") || "";
-        if (contentType.includes("application/json")) {
-          const body = (await request.json()) as any;
-          code = body.code;
-        } else {
-          const text = await request.text();
-          const params = new URLSearchParams(text);
-          code = params.get("code") || "";
-        }
-      } catch {}
-
-      let accessToken = "test_admin";
-
-      if (env?.DB && code) {
-        try {
-          const row = await env.DB.prepare("SELECT value FROM verification WHERE id = ?").bind(code).first();
-          if (row && row.value) {
-            const authData = JSON.parse(row.value as string);
-            const tokenVal = "sess_" + Math.random().toString(36).substring(2, 15);
-            await env.DB.prepare(
-              "INSERT INTO session (id, token, userId, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)"
-            )
-              .bind(
-                `sess_id_${Math.random().toString(36).substring(2, 8)}`,
-                tokenVal,
-                authData.userId,
-                new Date(Date.now() + 86400000).toISOString(),
-                new Date().toISOString(),
-                new Date().toISOString()
-              )
-              .run();
-            accessToken = tokenVal;
-          }
-        } catch (err) {
-          console.error("Failed to exchange code for token in D1:", err);
-        }
-      } else if (code === "test_member") {
-        accessToken = "test_member";
-      } else if (code === "test_enterprise") {
-        accessToken = "test_enterprise";
-      }
-
-      return Response.json({
-        access_token: accessToken,
-        token_type: "Bearer",
-        expires_in: 3600,
-        refresh_token: "refresh_" + Math.random().toString(36).substring(2, 12),
-      });
+      return handleOAuthToken(request, env, origin);
     }
 
     if (url.pathname.startsWith("/api/auth/")) {
-      if (env?.DB) {
-        const { getAuth } = await import("./auth.js");
-        const auth = getAuth(env.DB);
-        return auth.handler(request);
+      if (!env?.DB) {
+        return Response.json({ error: "Auth database not configured" }, { status: 503 });
       }
-      return Response.json({ status: "ok", message: "Better Auth handler placeholder" });
+      const auth = createBetterAuth(env, origin);
+      return auth.handler(request);
     }
 
     if (url.pathname === "/mcp") {
+      if (request.method === "OPTIONS") {
+        const reqOrigin = request.headers.get("Origin");
+        if (reqOrigin && !validateOriginHeader(reqOrigin, origin)) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": reqOrigin || "*",
+            "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept, Mcp-Session-Id, MCP-Protocol-Version",
+            "Access-Control-Expose-Headers": "Mcp-Session-Id, WWW-Authenticate",
+            Vary: "Origin",
+          },
+        });
+      }
       const requestStartedMs = Date.now();
       if (!validateOriginHeader(request.headers.get("Origin"), origin)) {
         logStructured(
@@ -3813,82 +3681,33 @@ export default {
       let scopes: string[] = [];
       let tier: "shared" | "enterprise" = "shared";
 
-      if (token === "test_admin") {
-        orgId = "org_acme";
-        userId = "user_alice";
-        role = "admin";
-        scopes = defaultScopesForRole("admin");
-      } else if (token === "test_member") {
-        orgId = "org_acme";
-        userId = "user_bob";
-        role = "member";
-        scopes = defaultScopesForRole("member");
-      } else if (token === "test_viewer") {
-        orgId = "org_acme";
-        userId = "user_viewer";
-        role = "viewer";
-        scopes = defaultScopesForRole("viewer");
-      } else if (token === "test_enterprise") {
-        orgId = "org_enterprise";
-        userId = "user_ceo";
-        role = "admin";
-        scopes = defaultScopesForRole("admin");
-        tier = "enterprise";
-      } else if (token.split(".").length === 3) {
-        // Signed JWT Bearer token: strictly verify signature, issuer, audience (this server only), expiry, and scopes
-        const verified = await verifyAccessToken(env, token, origin);
-        if (!verified.ok) {
-          return unauthorized(verified.reason);
-        }
-        orgId = verified.claims.org_id;
-        userId = verified.claims.sub;
-        role = verified.claims.role;
-        scopes = verified.scopes;
-        if (orgId === "org_enterprise") tier = "enterprise";
+      if (token.split(".").length !== 3) {
+        return unauthorized("Bearer token must be a signed Better Auth JWT");
+      }
+      const verified = await verifyAccessToken(env, token, origin);
+      if (!verified.ok) {
+        return unauthorized(verified.reason);
+      }
+      orgId = verified.claims.org_id;
+      userId = verified.claims.sub;
+      role = verified.claims.role;
+      scopes = verified.scopes;
+      if (orgId === "org_enterprise") tier = "enterprise";
 
-        // Re-check live membership & role in D1 whenever DB is bound (prevents stale JWT role privilege)
-        if (env?.DB) {
-          try {
-            const member = await env.DB.prepare(
-              "SELECT organizationId, role FROM member WHERE userId = ? AND organizationId = ? LIMIT 1"
-            )
-              .bind(userId, orgId)
-              .first();
-            if (!member || member.organizationId !== orgId) {
-              return unauthorized("User is no longer a member of the organization");
-            }
-            role = String(member.role || "viewer");
-          } catch {
-            return unauthorized("Failed to verify organization membership");
-          }
-        }
-      } else if (env?.DB && token.startsWith("sess_")) {
+      if (env?.DB) {
         try {
-          const session = await env.DB.prepare("SELECT * FROM session WHERE token = ?").bind(token).first();
-          if (!session || !session.userId) {
-            return unauthorized("Invalid or expired session token");
-          }
-          if (session.expiresAt && new Date(session.expiresAt as string).getTime() < Date.now()) {
-            return unauthorized("Session has expired");
-          }
-          userId = session.userId as string;
           const member = await env.DB.prepare(
-            "SELECT organizationId, role FROM member WHERE userId = ? LIMIT 1"
+            "SELECT organizationId, role FROM member WHERE userId = ? AND organizationId = ? LIMIT 1"
           )
-            .bind(userId)
+            .bind(userId, orgId)
             .first();
-          if (!member || !member.organizationId) {
-            return unauthorized("User is no longer a member of an organization");
+          if (!member || member.organizationId !== orgId) {
+            return unauthorized("User is no longer a member of the organization");
           }
-          orgId = member.organizationId as string;
-          role = (member.role as string) || "member";
-          scopes = defaultScopesForRole(role);
-          if (orgId === "org_enterprise") tier = "enterprise";
+          role = String(member.role || "viewer");
         } catch {
-          return unauthorized("Failed to verify session");
+          return unauthorized("Failed to verify organization membership");
         }
-      } else {
-        return unauthorized("Unrecognized Bearer token");
       }
 
       if (!orgId || !userId) {
@@ -3979,7 +3798,28 @@ export default {
           try {
             const res = await contextStorage.run(
               { env: env || {}, tenant, incomingTaskParams },
-              async () => handler(request, env, ctx)
+              async () => {
+                const accept = request.headers.get("Accept") || "";
+                const mcpReq =
+                  accept.includes("application/json") && accept.includes("text/event-stream")
+                    ? request
+                    : new Request(request, {
+                        headers: (() => {
+                          const h = new Headers(request.headers);
+                          h.set("Accept", "application/json, text/event-stream");
+                          return h;
+                        })(),
+                      });
+                const innerRes = await handler(mcpReq, env, ctx);
+                const reqOrigin = request.headers.get("Origin");
+                if (reqOrigin) {
+                  const h = new Headers(innerRes.headers);
+                  h.set("Access-Control-Allow-Origin", reqOrigin);
+                  h.set("Vary", "Origin");
+                  return new Response(innerRes.body, { status: innerRes.status, statusText: innerRes.statusText, headers: h });
+                }
+                return innerRes;
+              }
             );
             let outcome: "ok" | "error" | "rate_limited" | "elicitation_requested" =
               res.status >= 400 ? "error" : "ok";

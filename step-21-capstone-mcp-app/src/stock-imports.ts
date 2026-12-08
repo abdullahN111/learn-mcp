@@ -5,7 +5,7 @@
  * Every queued message carries the verified `TenantEnvelope` and re-checks LIVE D1
  * membership + active company billing before touching Neon data.
  */
-import { hasTenantDatabase, runTenantTransaction } from "./tenant-db.js";
+import { runTenantTransaction, useInMemoryStore } from "./tenant-db.js";
 import { verifyBillingForBackgroundWork } from "./billing.js";
 import { testInvStore } from "./inventory-data.js";
 import { withSpan } from "./observability.js";
@@ -120,7 +120,7 @@ export async function createStockImportJob(
     failed_row_details: [],
     created_at: new Date().toISOString(),
   };
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     testStockImportStore.jobs.set(`${tenant.orgId}:${importId}`, rec);
     return rec;
   }
@@ -139,7 +139,7 @@ export async function getStockImportJob(
   orgId: string,
   importId: string
 ): Promise<ImportJobRecord | null> {
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     return testStockImportStore.jobs.get(`${orgId}:${importId}`) ?? null;
   }
   return runTenantTransaction(env, orgId, "imports.get", async (client) => {
@@ -217,7 +217,7 @@ export async function handleStockImportQueue(
         let failed = 0;
         const failedDetails: Array<{ row_number: number; sku: string; error: string }> = [];
 
-        if (!hasTenantDatabase(env)) {
+        if (useInMemoryStore(env)) {
           for (const row of rows) {
             const prod = testInvStore.products.get(`${tenant.orgId}:${row.sku}`);
             if (!prod) {
@@ -325,7 +325,7 @@ async function markImportRefused(
   importId: string,
   reason: string
 ): Promise<void> {
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     const job = testStockImportStore.jobs.get(`${orgId}:${importId}`);
     if (job) {
       job.status = "refused";

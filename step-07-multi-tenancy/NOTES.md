@@ -22,7 +22,8 @@ By the end I want to understand how one tenant context (`orgId`, `userId`, `role
   | **Security & Tenant Isolation** | **9.5 / 10** | Company and role resolved once per request from verified token + D1 `member` table; no tool accepts `org_id` or `user_id` input; admin-only guard blocks member calls to `update_company_settings`. |
   | **Code Clarity** | **9.5 / 10** | Clear `TENANCY.md` architecture record alongside reusable tenant helpers carried forward into Steps 08–12. |
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
+- **Examination Board Remediation Updates (v2.0):** Committed explicit forced-RLS migration [`migrations/002_rls.sql`](./migrations/002_rls.sql) + [`scripts/migrate-rls.js`](./scripts/migrate-rls.js); removed the in-memory `mock_tenant_data` fallback (fails closed when Hyperdrive is missing); moved Worker to Cloudflare Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `stockroom_app` `NOBYPASSRLS`, `pg@8.23.1`, `DATABASE_URL` deleted from Worker); added real Postgres Forced-RLS integration test (`src/rls.integration.test.ts`); replaced all `test_admin`/`test_enterprise`/`org:user:role`/unknown-token fallbacks and passwordless buttons with real Better Auth (`better-auth@1.7.30` + `organization()` + email/password OAuth PKCE S256); upgraded to `@modelcontextprotocol/server@2.4.0`, Zod 4, TypeScript 7, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), and ChatGPT CORS/`Accept` support. *(Per `docs/costs-and-cleanup.md` 10-D1 free-plan cap, intermediate step 07 uses `learn-mcp-auth-db`.)*
 
 ## Reflection
 - **Learned:** How to architect a multi-tenant MCP server where tenancy flows securely from the verified token down to every database transaction and storage key.

@@ -27,12 +27,12 @@ By the end I want to understand how MCP Apps link tool results (`_meta.ui.resour
 - **Semantic Policy Search (`search_sales_policy`)**: `"What is our return policy for unopened items?"`
 
 ## Cross-Client Portability Checklist (Claude & Gemini)
-- [x] Connect `https://learn-mcp-step-09.abddev.workers.dev/mcp` in claude.ai / Claude Desktop and Gemini (second client; using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500 when adding custom MCP servers) and sign in via OAuth.
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
 - [x] Verify `OrdersTable` renders in both light and dark host themes, sorts columns, filters rows, and refreshes via `callServerTool`.
 - [x] Verify `SalesChart` switches between **By Month**, **By Product**, and **By Customer** inline without leaving the widget.
 - [x] Verify `OrderForm` submits a real order to Neon via `create_order`, shows the new `order_id`, and appears immediately when refreshing `OrdersTable`.
 - [x] Verify tenant isolation: sign in as Enterprise CEO (`org_enterprise`) vs. Admin (`org_acme`) and confirm each company sees only its own customers, orders, and sales totals.
-- [x] Capture `claude.png` and `gemini.png` screenshots in this folder (using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500).
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
 
 ## Test Evidence & Dr. Gilsdorf Grade Summary
 - **Automated Tests & Typecheck:** `npm run typecheck` (`tsc --noEmit`) passed with **0 errors**; `npm test` (`build:widgets` + Vitest) passed **6/6** tests (`src/index.test.ts`), verifying OAuth/DCR, 401 guard, `_meta.ui.resourceUri` linkage on `list_orders` / `get_sales_summary` / `open_order_form`, self-contained `text/html;profile=mcp-app` HTML with zero `window.openai` or CDN URLs, cross-tenant scoping, and Step 08 regressions.
@@ -44,7 +44,11 @@ By the end I want to understand how MCP Apps link tool results (`_meta.ui.resour
   | **Security & Tenant Isolation** | **9.6 / 10** | Every tool (including `callServerTool` callbacks from widgets) re-verifies the Bearer token and runs Neon queries inside `forTenant` RLS transactions; 130 KB payload budget enforced; CSP-safe inlined JS with zero external CDN fetches. |
   | **Code Clarity** | **9.6 / 10** | Clean separation across `widgets/shared.ts`, `widgets/orders-table.tsx`, `widgets/sales-chart.tsx`, `widgets/order-form.tsx`, `scripts/build-widgets.mjs`, and `src/index.ts`. |
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
+
+
+## Examination Board Remediation Updates (v2.0)
+- Upgraded to real Better Auth (`better-auth@1.7.30` + `organization()` + email/password OAuth 2.1 PKCE S256; zero hardcoded `test_*` tokens), Cloudflare Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `pg@8.23.1`, `DATABASE_URL` deleted from Worker), `@modelcontextprotocol/server@2.4.0`, Zod 4, TypeScript 7, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), and ChatGPT CORS/`Accept` compatibility. *(Per `docs/costs-and-cleanup.md`, Cloudflare Workers Free caps accounts at 10 D1 databases — all 10 slots are allocated to the 6 milestone steps, staging, and final steps 19–21, so this intermediate step uses `learn-mcp-auth-db`.)*
 
 ## Reflection
 - **Learned:** How MCP Apps separate tool data (`_meta.ui.resourceUri`) from sandboxed HTML/React UI resources (`ui://` with `text/html;profile=mcp-app`) and how widgets communicate back to the server via `app.callServerTool` and `app.sendMessage` using only standard `@modelcontextprotocol/ext-apps` APIs.

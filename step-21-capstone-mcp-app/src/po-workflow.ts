@@ -12,7 +12,7 @@
  *     into `inv_stock_movements`, marks PO `received`, and emits `delivery.received`.
  */
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { hasTenantDatabase, runTenantTransaction } from "./tenant-db.js";
+import { runTenantTransaction, useInMemoryStore } from "./tenant-db.js";
 import { verifyBillingForBackgroundWork } from "./billing.js";
 import { isManagerRole } from "./security.js";
 import { testInvStore } from "./inventory-data.js";
@@ -91,7 +91,7 @@ async function markPoStatus(
   }
 ): Promise<void> {
   const nowIso = new Date().toISOString();
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     const rec = testInvStore.purchaseOrders.get(`${orgId}:${poId}`);
     if (!rec) return;
     rec.status = patch.status;
@@ -197,7 +197,7 @@ export class PurchaseOrderApprovalWorkflow extends WorkflowEntrypoint<Record<str
         note: payload.note || "Approved and sent to supplier",
       });
 
-      if (hasTenantDatabase(this.env)) {
+      if (!useInMemoryStore(this.env)) {
         await runTenantTransaction(this.env, tenant.orgId, "events.outbox.po_approved", async (client) => {
           await insertOutboxEventInTx(client, evt);
         });
@@ -237,7 +237,7 @@ export class PurchaseOrderApprovalWorkflow extends WorkflowEntrypoint<Record<str
         packing_slip_ref: payload.packingSlipRef || null,
       });
 
-      if (!hasTenantDatabase(this.env)) {
+      if (useInMemoryStore(this.env)) {
         const lines = testInvStore.poLines.filter((l) => l.org_id === tenant.orgId && l.po_id === poId);
         for (const line of lines) {
           const movId = `mov_rcpt_${poId}_${line.sku}`;

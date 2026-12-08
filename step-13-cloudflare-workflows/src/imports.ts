@@ -1,4 +1,4 @@
-import { Pool } from "@neondatabase/serverless";
+import { Pool } from "pg";
 
 export const IMPORT_QUEUE_NAME = "learn-mcp-step-13-order-imports";
 export const IMPORT_DLQ_NAME = "learn-mcp-step-13-order-imports-dlq";
@@ -284,7 +284,7 @@ export const testImportStore = new InMemoryImportStore();
 export const testImportQueue = new InMemoryQueue<OrderImportBatchMessage>();
 
 function getConnectionString(env: Record<string, any> | undefined): string | undefined {
-  const raw = env?.DATABASE_URL || process.env.DATABASE_URL;
+  const raw = env?.HYPERDRIVE?.connectionString || (process.env.VITEST ? (env?.DATABASE_URL || process.env.DATABASE_URL) : undefined);
   if (!raw || typeof raw !== "string") return undefined;
   return raw.replace("&channel_binding=require", "");
 }
@@ -298,7 +298,7 @@ async function runTenantTx<T>(
   if (!connectionString) {
     throw new Error("DATABASE_URL not configured");
   }
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, max: 1 });
   const client = await pool.connect();
   try {
     await client.query("BEGIN;");

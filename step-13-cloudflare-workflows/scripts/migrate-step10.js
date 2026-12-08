@@ -1,8 +1,8 @@
-import { Pool } from "@neondatabase/serverless";
-import dotenv from "dotenv";
+import { Pool } from "pg";
+
 import path from "node:path";
 
-dotenv.config({ path: path.join(process.cwd(), ".dev.vars") });
+try { process.loadEnvFile(".dev.vars"); } catch {}, ".dev.vars") });
 
 const rawUrl = process.env.DIRECT_DATABASE_URL || process.env.DATABASE_URL || "";
 const connectionString = rawUrl.replace("&channel_binding=require", "");

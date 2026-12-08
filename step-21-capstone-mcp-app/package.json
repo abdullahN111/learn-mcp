@@ -1,6 +1,6 @@
 {
   "name": "learn-mcp-step-21",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "Stockroom Inventory — Client-Ready Multi-Tenant Inventory & Purchasing MCP App (CCDV-F Capstone, Step 21)",
@@ -10,9 +10,10 @@
     "deploy:staging": "npm run build:widgets && wrangler deploy --env staging",
     "deploy:chatgpt": "npm run build:widgets && wrangler deploy --env chatgpt_directory",
     "build:widgets": "node scripts/build-widgets.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "wrangler types && tsc --noEmit",
     "test": "npm run build:widgets && vitest run",
     "db:migrate:step21": "node scripts/migrate-step21.js",
+    "db:migrate:d1": "wrangler d1 execute learn-mcp-step-21-auth --remote --file=migrations/0001_better_auth.sql",
     "evals:inventory": "node scripts/run-inventory-evals.mjs",
     "evals:retrieval": "node scripts/run-retrieval-evals.mjs",
     "smoke": "node scripts/smoke-test.mjs",
@@ -21,21 +22,21 @@
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "1.3.2",
     "@modelcontextprotocol/server": "2.4.0",
-    "@neondatabase/serverless": "1.0.2",
-    "agents": "0.34.1",
-    "better-auth": "1.5.6",
+    "agents": "0.35.0",
+    "better-auth": "1.7.30",
+    "pg": "8.23.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "zod": "4.3.6"
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "4.20260405.1",
     "@types/node": "22.15.29",
+    "@types/pg": "8.11.11",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "esbuild": "0.25.12",
-    "typescript": "5.9.3",
-    "vitest": "2.1.9",
-    "wrangler": "3.114.17"
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.1"
   }
 }

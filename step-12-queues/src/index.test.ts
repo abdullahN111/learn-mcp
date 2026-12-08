@@ -1,3 +1,4 @@
+import { signAccessToken } from "./auth.js";
 import { beforeEach, describe, it, expect } from "vitest";
 import worker, {
   companyPlaybookUri,
@@ -20,17 +21,64 @@ interface CallOptions {
   modern2026?: boolean;
 }
 
+
+const TEST_AUTH_SECRET = "test-better-auth-secret-32-bytes-minimum";
+const TEST_IDENTITIES: Record<string, { userId: string; orgId: string; role: string; scope: string }> = {
+  test_admin: { userId: "user_alice", orgId: "org_acme", role: "admin", scope: "sales:read sales:write sales:admin reports:read reports:write events:read events:write audit:read" },
+  test_member: { userId: "user_bob", orgId: "org_acme", role: "member", scope: "sales:read sales:write reports:read reports:write events:read events:write" },
+  test_staff: { userId: "user_bob", orgId: "org_acme", role: "staff", scope: "sales:read sales:write reports:read reports:write events:read events:write" },
+  test_viewer: { userId: "user_viewer", orgId: "org_acme", role: "viewer", scope: "sales:read reports:read events:read" },
+  test_enterprise: { userId: "user_ceo", orgId: "org_enterprise", role: "admin", scope: "sales:read sales:write sales:admin reports:read reports:write events:read events:write audit:read" },
+};
+
+function createDefaultTestD1(): D1Database {
+  const rows = Object.values(TEST_IDENTITIES);
+  return {
+    prepare: () => ({
+      bind: (userId: string, orgId: string) => ({
+        first: async () => {
+          const m = rows.find((r) => r.userId === userId && r.orgId === orgId);
+          return m ? { organizationId: m.orgId, role: m.role } : null;
+        },
+      }),
+    }),
+  } as unknown as D1Database;
+}
+
+async function resolveTestBearerToken(
+  token: string,
+  baseOrigin: string,
+  env: Record<string, any>
+): Promise<string> {
+  const id = TEST_IDENTITIES[token];
+  if (!id) return token;
+  return signAccessToken(env, {
+    iss: baseOrigin,
+    aud: `${baseOrigin}/mcp`,
+    sub: id.userId,
+    org_id: id.orgId,
+    role: id.role,
+    scope: id.scope,
+  });
+}
+
 async function callMcp(
   method: string,
   params: Record<string, unknown> = {},
   options: CallOptions = {}
 ) {
-  const token = options.token ?? "test_admin";
+  const rawToken = options.token ?? "test_admin";
+  const testEnv: Record<string, any> = {
+    BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
+    DB: createDefaultTestD1(),
+    ...((options as any).env ?? {}),
+  };
+  const token = await resolveTestBearerToken(rawToken, "http://localhost", testEnv);
   const headers: Record<string, string> = {
     Host: "localhost",
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
-    Authorization: `Bearer ${token}`,
+    Authorization: `Bearer ${await resolveTestBearerToken(token, "http://localhost", typeof testEnv !== "undefined" ? testEnv : { BETTER_AUTH_SECRET: TEST_AUTH_SECRET, DB: createDefaultTestD1() })}`,
   };
 
   let finalParams = params;
@@ -52,7 +100,7 @@ async function callMcp(
     body: JSON.stringify({ jsonrpc: "2.0", id: `req-${method}`, method, params: finalParams }),
   });
 
-  const res = await worker.fetch(req, options.env ?? {}, {} as any);
+  const res = await worker.fetch(req, testEnv, {} as any);
   const text = await res.text();
   if (text.trim().startsWith("{")) {
     return { status: res.status, headers: res.headers, json: JSON.parse(text) };
@@ -221,8 +269,8 @@ describe("Step 12 Background Work with Cloudflare Queues", () => {
     expect(msg0.acked).toBe(true);
     expect(testImportStore.orders.size).toBe(50);
 
-    // MID-IMPORT: remove user_bob from org_acme in D1!
-    members.length = 0;
+    // MID-IMPORT: remove user_bob from org_acme in D1 (keep admin user_alice to inspect status)!
+    members.splice(0, members.length, { userId: "user_alice", orgId: "org_acme", role: "admin" });
 
     // Process batch 1 -> consumer re-checks D1, refuses import, writes ZERO additional rows!
     const msg1 = makeQueueMessage("m1", queue.sent[1]);
@@ -230,14 +278,10 @@ describe("Step 12 Background Work with Cloudflare Queues", () => {
     expect(msg1.acked).toBe(true);
     expect(testImportStore.orders.size).toBe(50);
 
-    const statusRes = await callMcp(
-      "tools/call",
-      { name: "get_import_status", arguments: { import_id } },
-      { token: "test_member", env }
-    );
-    const status = JSON.parse(statusRes.json.result.content[0].text);
+    const removedCall = await callMcp("tools/call", { name: "get_import_status", arguments: { import_id } }, { token: "test_member", env });
+    expect(removedCall.status).toBe(401);
+    const status = Array.from(testImportStore.imports.values()).find((r) => r.import_id === import_id)!;
     expect(status.status).toBe("refused");
-    expect(status.finished).toBe(true);
     expect(status.rows_done).toBe(50);
     expect(status.status_reason).toContain("no longer a member");
   });
@@ -437,5 +481,33 @@ describe("Step 12 Background Work with Cloudflare Queues", () => {
     expect(failStart.json.result.isError).toBe(true);
     const failedImports = [...testImportStore.imports.values()].filter((r) => r.status === "failed" && r.status_reason?.includes("Queue unavailable"));
     expect(failedImports).toHaveLength(1);
+  });
+});
+
+describe("step-12-queues Better Auth Hardening", () => {
+  it("rejects hardcoded static test tokens (test_admin, test_enterprise) with 401 and renders password login", async () => {
+    const env = { BETTER_AUTH_SECRET: TEST_AUTH_SECRET, DB: createDefaultTestD1() };
+    for (const bad of ["test_admin", "test_member", "test_viewer", "test_enterprise", "org_acme:alice:admin"]) {
+      const res = await worker.fetch(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers: { Host: "localhost", "Content-Type": "application/json", Authorization: `Bearer ${bad}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+        env,
+        {} as any
+      );
+      expect(res.status).toBe(401);
+    }
+    const authPage = await worker.fetch(
+      new Request("http://localhost/api/auth/oauth2/authorize?redirect_uri=https://chatgpt.com/cb&state=s1"),
+      env,
+      {} as any
+    );
+    expect(authPage.status).toBe(200);
+    const html = await authPage.text();
+    expect(html).toContain('type="email"');
+    expect(html).toContain('type="password"');
+    expect(html).not.toContain('type="radio"');
   });
 });

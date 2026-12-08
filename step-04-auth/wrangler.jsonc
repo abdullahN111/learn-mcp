@@ -1,19 +1,18 @@
 {
   "name": "learn-mcp-step-04",
   "main": "src/index.ts",
-  "compatibility_date": "2025-03-10",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_date": "2026-12-08",
   "kv_namespaces": [
     {
       "binding": "NOTES",
-      "id": "cefcb82b9c7341afa8b633f70ee8d9c4"
+      "id": "9fae9d78012548279593e28b2dbc302d"
     }
   ],
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "learn-mcp-auth-db",
-      "database_id": "554acbd9-0dff-4317-be00-395e2b84f89f"
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "4d7b2aa2-574c-4580-b422-9e02d40ae84f"
     }
   ]
 }

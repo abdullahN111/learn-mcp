@@ -4,7 +4,7 @@
  * All Postgres access flows strictly through `runTenantTransaction` in `src/tenant-db.ts` (RULE-1).
  * When Neon Postgres is not bound (Vitest unit tests), uses `testInvStore` strictly scoped by `orgId`.
  */
-import { hasTenantDatabase, runTenantTransaction } from "./tenant-db.js";
+import { runTenantTransaction, useInMemoryStore } from "./tenant-db.js";
 import { frameUntrustedText } from "./security.js";
 import type { ReorderPlaybook } from "./skills/playbook.js";
 
@@ -416,7 +416,7 @@ export const RETRIEVAL_ABSTAIN_THRESHOLD = 0.36;
 // Data Access Operations (Forced Neon RLS via tenant-db.ts)
 // ---------------------------------------------------------------------------
 export async function listSuppliersForOrg(env: Record<string, any> | undefined, orgId: string): Promise<SupplierRecord[]> {
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     return Array.from(testInvStore.suppliers.values())
       .filter((s) => s.org_id === orgId)
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -465,7 +465,7 @@ export async function addSupplierForOrg(
     status: "active",
     created_at: now,
   };
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     testInvStore.suppliers.set(`${orgId}:${supplierId}`, record);
     return record;
   }
@@ -486,7 +486,7 @@ export async function listInventoryForOrg(
 ): Promise<ProductInventoryRow[]> {
   const limit = Math.min(100, Math.max(1, filters?.limit ?? 50));
 
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     const rows: ProductInventoryRow[] = [];
     for (const p of testInvStore.products.values()) {
       if (p.org_id !== orgId) continue;
@@ -572,7 +572,7 @@ export async function listPurchaseOrdersForOrg(
   statusFilter?: PoStatus,
   limit = 25
 ): Promise<PurchaseOrderRecord[]> {
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     const out: PurchaseOrderRecord[] = [];
     for (const po of testInvStore.purchaseOrders.values()) {
       if (po.org_id !== orgId) continue;
@@ -677,7 +677,7 @@ export async function searchSupplierTermsForOrg(
   topK = 3
 ): Promise<RetrievalResult> {
   let passages: KnowledgePassage[];
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     passages = Array.from(testInvStore.passages.values()).filter((p) => p.org_id === orgId);
   } else {
     passages = await runTenantTransaction(env, orgId, "inventory.search_terms", async (client) => {
@@ -759,7 +759,7 @@ export async function addKnowledgePassageForOrg(
     content: frameUntrustedText(input.content, 800).text,
     created_at: now,
   };
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     testInvStore.passages.set(`${orgId}:${passageId}`, record);
     return record;
   }
@@ -787,7 +787,7 @@ export async function loadPlaybookForOrg(
     updated_by: "default",
     updated_at: "2026-12-01T00:00:00.000Z",
   };
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     return testInvStore.playbooks.get(orgId) ?? fallback;
   }
   return runTenantTransaction(env, orgId, "inventory.get_playbook", async (client) => {
@@ -834,7 +834,7 @@ export async function savePlaybookForOrg(
     updated_by: updatedBy,
     updated_at: new Date().toISOString(),
   };
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     testInvStore.playbooks.set(orgId, pb);
     return pb;
   }

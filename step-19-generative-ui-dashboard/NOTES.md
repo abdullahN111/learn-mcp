@@ -60,10 +60,10 @@ Live `/mcp` URL: https://learn-mcp-step-19.abddev.workers.dev/mcp
 ## Submission Checklist Status
 
 - [x] Code, composable widget library (`widgets/components.tsx`, `widgets/sales-dashboard.tsx`), dashboard tools (`src/dashboard.ts`, `src/index.ts`), updated skill, 20-prompt dashboard evals, and CI workflow in `step-19-generative-ui-dashboard/`; no secrets committed (`.dev.vars.example` only)
-- [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-19.abddev.workers.dev/mcp`) with `14/14` live smoke checks and `50/50` live evals passing
+- [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-19.abddev.workers.dev/mcp`) with dedicated D1 `learn-mcp-step-19-auth`, Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `DATABASE_URL` deleted), real Better Auth email+password OAuth (zero `test_*` tokens), TypeScript 7, Zod 4, no `nodejs_compat`, and ChatGPT CORS/`Accept` support
 - [x] Tenant isolation: every dashboard intent, KPI, chart, forecast, pgvector insight, DO draft, Workflow report, and event is strictly scoped to the caller's company (verified in Vitest and live)
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500) showing two different intents producing two different dashboard views
-- [x] Review diff in GitHub Desktop, commit, tag `step-19-done`, push to fork, and update submission form
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
+- [x] Review diff in GitHub Desktop, commit, update tag `step-19-done`, and push to fork
 
 ## Reflection
 

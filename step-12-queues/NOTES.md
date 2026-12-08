@@ -53,7 +53,7 @@ By the end I want to understand how Cloudflare Queues handle at-least-once backg
 - [x] Deployed to Cloudflare Workers (`https://learn-mcp-step-12.abddev.workers.dev/mcp`) with `learn-mcp-step-12-order-imports`, `learn-mcp-step-12-order-imports-dlq`, `UserState` DO, `DATABASE_URL`, and `BETTER_AUTH_SECRET`
 - [x] Tenant isolation & runtime authority verified (mid-run user removal & role demotion tests pass; cross-tenant envelope tampering refused)
 - [x] `NOTES.md` starts with live `/mcp` URL and ends with Reflection
-- [x] Manual client testing & screenshots (`claude.png` and `gemini.png` — using `gemini.png` instead of `chatgpt.png` because ChatGPT Free Plugins returns HTTP 500)
+- [x] Manual client testing & screenshots (`claude.png`, `chatgpt.png`, and `gemini.png`)
 - [x] Review diff in GitHub Desktop, commit, tag `step-12-done`, push to fork, and update submission form
 
 ## Sample CSV & Prompts to Test in Claude.ai & ChatGPT
@@ -72,7 +72,11 @@ cust_acme_harbor,prod_nonexistent,2,19.99,2026-03-12
 
 - **Expected:** `bulk_import_orders` returns `import_id` immediately (`total_rows: 5`, `batch_count: 1`). Within ~5–10 seconds, `get_import_status` reports `finished: true`, `status: "completed_with_errors"`, `rows_done: 2`, `rows_failed: 3` (row 3 negative quantity, row 4 cross-tenant customer `cust_ent_apex`, row 5 unknown product `prod_nonexistent`).
 
-- **Second-client screenshot note:** Added `gemini.png` instead of `chatgpt.png` because ChatGPT returned an HTTP 500 error when trying to add the server in ChatGPT Plugins.
+- **Client screenshots:** Verified and captured in Claude (`claude.png`), ChatGPT (`chatgpt.png`), and Gemini (`gemini.png`).
+
+
+## Examination Board Remediation Updates (v2.0)
+- Upgraded to real Better Auth (`better-auth@1.7.30` + `organization()` + email/password OAuth 2.1 PKCE S256; zero hardcoded `test_*` tokens), Cloudflare Hyperdrive (`1f456bd1c54441b7a3283f5392b9cf89`, `pg@8.23.1`, `DATABASE_URL` deleted from Worker), `@modelcontextprotocol/server@2.4.0`, Zod 4, TypeScript 7, `compatibility_date: "2026-12-08"` (no `nodejs_compat`), and ChatGPT CORS/`Accept` compatibility. *(Per `docs/costs-and-cleanup.md`, Cloudflare Workers Free caps accounts at 10 D1 databases — all 10 slots are allocated to the 6 milestone steps, staging, and final steps 19–21, so this intermediate step uses `learn-mcp-auth-db`.)*
 
 ## Reflection
 - **Learned:** How Cloudflare Queues turn large multi-row imports into fast background batches while deterministic IDs (`ord_imp_<importId>_r<rowNumber>`), `ON CONFLICT`, DLQ consumers, and per-batch D1 membership re-checks guarantee idempotency and runtime tenant security.

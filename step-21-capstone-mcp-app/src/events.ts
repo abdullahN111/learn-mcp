@@ -5,7 +5,7 @@
  * (`inv_domain_events` under Neon forced RLS) + Cloudflare Queue (`learn-mcp-step-21-events`)
  * + SSRF-guarded webhook delivery + plain polling fallback (`list_inventory_events`).
  */
-import { hasTenantDatabase, runTenantTransaction, type TenantSqlClient } from "./tenant-db.js";
+import { runTenantTransaction, useInMemoryStore, type TenantSqlClient } from "./tenant-db.js";
 import { getCompanyEventsStub, callGetCompanyWebhookConfig, type UserStateNamespaceLike } from "./user-state.js";
 import type { MessageBatchLike } from "./stock-imports.js";
 
@@ -120,7 +120,7 @@ export async function listEventsForOrg(
   eventType?: InventoryEventType,
   limit = 20
 ): Promise<InventoryEventRecord[]> {
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     return testEventStore.events
       .filter((e) => e.org_id === orgId && (!eventType || e.event_type === eventType))
       .slice(0, limit);
@@ -233,7 +233,7 @@ async function markEventDelivery(
   status: "delivered" | "skipped" | "failed",
   errorText: string | null
 ): Promise<void> {
-  if (!hasTenantDatabase(env)) {
+  if (useInMemoryStore(env)) {
     const rec = testEventStore.events.find((e) => e.org_id === orgId && e.event_id === eventId);
     if (rec) {
       rec.delivery_status = status;

@@ -1,19 +1,36 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import {
-  registerAppResource,
-  registerAppTool,
-  RESOURCE_MIME_TYPE,
-} from "@modelcontextprotocol/ext-apps/server";
+import "./zod-bootstrap.js";
+import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
+import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { createMcpHandler } from "agents/mcp/server";
-import { Pool } from "@neondatabase/serverless";
+import { Pool } from "pg";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { z } from "zod";
-import { getAuth } from "./auth.js";
+import * as z from "zod/v4";
+import {
+  handleOAuthRoutes,
+  normalizeMcpRequest,
+  unauthorizedResponse,
+  verifyBearerAndMembership,
+  withCors,
+} from "./auth.js";
 import {
   ORDER_FORM_HTML,
   ORDERS_TABLE_HTML,
   SALES_CHART_HTML,
 } from "./widgets/generated.js";
+
+
+function withJsonSchema<T extends z.ZodType>(
+  schema: T
+): StandardSchemaWithJSON<z.input<T>, z.output<T>> {
+  const base = schema["~standard"];
+  const toJson = () => z.toJSONSchema(schema) as Record<string, unknown>;
+  return {
+    "~standard": {
+      ...base,
+      jsonSchema: { input: toJson, output: toJson },
+    },
+  } as unknown as StandardSchemaWithJSON<z.input<T>, z.output<T>>;
+}
 
 export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
 export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
@@ -36,7 +53,7 @@ export function getTenantContext(): TenantContext | undefined {
 }
 
 function getConnectionString(env: any): string | undefined {
-  const raw = env?.DATABASE_URL || process.env.DATABASE_URL;
+  const raw = env?.HYPERDRIVE?.connectionString || (process.env.VITEST ? (env?.DATABASE_URL || process.env.DATABASE_URL) : undefined);
   if (!raw || typeof raw !== "string") return undefined;
   return raw.replace("&channel_binding=require", "");
 }
@@ -76,7 +93,7 @@ async function forTenant<T>(
 
   const connectionString = getConnectionString(store?.env);
   if (!connectionString) {
-    if (mockFallback) {
+    if (mockFallback && process.env.VITEST) {
       return mockFallback(tenant);
     }
     return fn({
@@ -86,7 +103,7 @@ async function forTenant<T>(
     });
   }
 
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, max: 1 });
   const client = await pool.connect();
   try {
     await client.query("BEGIN;");
@@ -138,12 +155,12 @@ const handler = createMcpHandler(() => {
   // ---------------------------------------------------------------------------
   // 1. Register MCP App UI Resources (ui://) with RESOURCE_MIME_TYPE
   // ---------------------------------------------------------------------------
-  registerAppResource(
-    server,
+  server.registerResource(
     "Stockroom Orders Table",
     ORDERS_TABLE_URI,
     {
       description: "Interactive React table of company sales orders with sorting, filtering, pagination, and CSV export.",
+      mimeType: RESOURCE_MIME_TYPE,
     },
     async () => ({
       contents: [
@@ -156,12 +173,12 @@ const handler = createMcpHandler(() => {
     })
   );
 
-  registerAppResource(
-    server,
+  server.registerResource(
     "Stockroom Sales Chart",
     SALES_CHART_URI,
     {
       description: "Interactive React sales chart with KPI summary cards and live dimension switching by month, product, or customer.",
+      mimeType: RESOURCE_MIME_TYPE,
     },
     async () => ({
       contents: [
@@ -174,12 +191,12 @@ const handler = createMcpHandler(() => {
     })
   );
 
-  registerAppResource(
-    server,
+  server.registerResource(
     "Stockroom Order Entry Form",
     ORDER_FORM_URI,
     {
       description: "Interactive React order-entry form that submits new orders via create_order through the host.",
+      mimeType: RESOURCE_MIME_TYPE,
     },
     async () => ({
       contents: [
@@ -195,19 +212,18 @@ const handler = createMcpHandler(() => {
   // ---------------------------------------------------------------------------
   // 2. Sales & Generative UI Widget Tools (strictly tenant-isolated via RLS)
   // ---------------------------------------------------------------------------
-  registerAppTool(
-    server,
+  server.registerTool(
     "list_orders",
     {
       title: "List Orders (OrdersTable Widget)",
       description:
         "Opens the interactive OrdersTable widget showing the signed-in company's sales orders with customer names, dates, item counts, totals, sorting, search, CSV export, and cursor pagination. " +
         "Use this whenever the user asks to see, list, browse, or check recent orders.",
-      inputSchema: {
+      inputSchema: withJsonSchema(z.object({
         limit: z.number().int().min(1).max(50).default(20).describe("Max orders per page (1-50)"),
         starting_after: z.string().optional().describe("Pagination cursor (previous page's last order_id)"),
         customer_id: z.string().optional().describe("Optional customer_id filter"),
-      },
+      })),
       annotations: { title: "List Orders", readOnlyHint: true },
       _meta: { ui: { resourceUri: ORDERS_TABLE_URI } },
     },
@@ -277,29 +293,28 @@ const handler = createMcpHandler(() => {
         );
 
         return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
           structuredContent: result,
         };
       } catch (error: any) {
-        return { content: [{ type: "text", text: `Error listing orders: ${error.message}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error listing orders: ${error.message}` }], isError: true };
       }
     }
   );
 
-  registerAppTool(
-    server,
+  server.registerTool(
     "get_sales_summary",
     {
       title: "Get Sales Summary (SalesChart Widget)",
       description:
         "Opens the interactive SalesChart widget showing revenue totals, KPI cards, and a bar chart for the signed-in company grouped by month, product, or customer. " +
         "Use this whenever the user asks for a sales chart, revenue trends, top-selling products, or top customers.",
-      inputSchema: {
+      inputSchema: withJsonSchema(z.object({
         group_by: z
           .enum(["month", "product", "customer"])
           .default("month")
           .describe("Dimension to group sales by: month, product, or customer"),
-      },
+      })),
       annotations: { title: "Sales Summary Chart", readOnlyHint: true },
       _meta: { ui: { resourceUri: SALES_CHART_URI } },
     },
@@ -400,26 +415,25 @@ const handler = createMcpHandler(() => {
         );
 
         return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
           structuredContent: result,
         };
       } catch (error: any) {
-        return { content: [{ type: "text", text: `Error generating sales summary: ${error.message}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error generating sales summary: ${error.message}` }], isError: true };
       }
     }
   );
 
-  registerAppTool(
-    server,
+  server.registerTool(
     "open_order_form",
     {
       title: "Open Order Form (OrderForm Widget)",
       description:
         "Opens the interactive OrderForm widget pre-loaded with the signed-in company's customers and product catalog so the user can build and submit a new sales order inline in chat. " +
         "Use this whenever the user asks to create, place, enter, or start a new order.",
-      inputSchema: {
+      inputSchema: withJsonSchema(z.object({
         default_customer_id: z.string().optional().describe("Optional customer_id to pre-select in the form"),
-      },
+      })),
       annotations: { title: "New Order Form", readOnlyHint: true },
       _meta: { ui: { resourceUri: ORDER_FORM_URI } },
     },
@@ -461,11 +475,11 @@ const handler = createMcpHandler(() => {
         );
 
         return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
           structuredContent: result,
         };
       } catch (error: any) {
-        return { content: [{ type: "text", text: `Error opening order form: ${error.message}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error opening order form: ${error.message}` }], isError: true };
       }
     }
   );
@@ -476,7 +490,7 @@ const handler = createMcpHandler(() => {
       description:
         "Create a new sales order transactionally for the signed-in company. " +
         "Called directly by the OrderForm widget when the user clicks Submit Order, or by the assistant when all exact customer_id and product line items are already specified.",
-      inputSchema: {
+      inputSchema: withJsonSchema(z.object({
         customer_id: z.string().min(1).describe("Customer ID belonging to the signed-in company"),
         items: z
           .array(
@@ -488,7 +502,7 @@ const handler = createMcpHandler(() => {
           )
           .min(1)
           .describe("One or more order line items"),
-      },
+      })),
       annotations: { title: "Create Order", destructiveHint: false },
     },
     async ({ customer_id, items }) => {
@@ -543,11 +557,11 @@ const handler = createMcpHandler(() => {
         );
 
         return {
-          content: [{ type: "text", text: JSON.stringify(created) }],
+          content: [{ type: "text" as const, text: JSON.stringify(created) }],
           structuredContent: created,
         };
       } catch (error: any) {
-        return { content: [{ type: "text", text: `Error creating order: ${error.message}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error creating order: ${error.message}` }], isError: true };
       }
     }
   );
@@ -560,9 +574,9 @@ const handler = createMcpHandler(() => {
     {
       description:
         "Search company sales policies by meaning using pgvector. Returns cited passages or abstains if no passage meets the similarity threshold.",
-      inputSchema: {
+      inputSchema: withJsonSchema(z.object({
         query: z.string().min(3).describe("Natural language policy question"),
-      },
+      })),
       annotations: { title: "Search Sales Policy", readOnlyHint: true },
     },
     async ({ query }) => {
@@ -603,7 +617,7 @@ const handler = createMcpHandler(() => {
           return {
             content: [
               {
-                type: "text",
+                type: "text" as const,
                 text: "Abstained: No matching sales policy passages found above the similarity threshold.",
               },
             ],
@@ -614,14 +628,14 @@ const handler = createMcpHandler(() => {
         return {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `Found ${matches.length} matching policy passage(s):\n${JSON.stringify(matches, null, 2)}`,
             },
           ],
           structuredContent: { abstained: false, matches },
         };
       } catch (error: any) {
-        return { content: [{ type: "text", text: `Error searching policy: ${error.message}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error searching policy: ${error.message}` }], isError: true };
       }
     }
   );
@@ -630,9 +644,9 @@ const handler = createMcpHandler(() => {
     "find_products",
     {
       description: "Find products by meaning from their pgvector descriptions for the signed-in company.",
-      inputSchema: {
+      inputSchema: withJsonSchema(z.object({
         query: z.string().min(2).describe("Product intent or description search query"),
-      },
+      })),
       annotations: { title: "Find Products by Meaning", readOnlyHint: true },
     },
     async ({ query }) => {
@@ -668,11 +682,11 @@ const handler = createMcpHandler(() => {
         );
 
         return {
-          content: [{ type: "text", text: `Matching products:\n${JSON.stringify(rows, null, 2)}` }],
+          content: [{ type: "text" as const, text: `Matching products:\n${JSON.stringify(rows, null, 2)}` }],
           structuredContent: { orgId: tenant.orgId, products: rows },
         };
       } catch (error: any) {
-        return { content: [{ type: "text", text: `Error finding products: ${error.message}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error finding products: ${error.message}` }], isError: true };
       }
     }
   );
@@ -681,10 +695,10 @@ const handler = createMcpHandler(() => {
     "add_policy_document",
     {
       description: "Add or replace a company sales policy document with pgvector embeddings (Admin only).",
-      inputSchema: {
+      inputSchema: withJsonSchema(z.object({
         document_id: z.string().describe("Unique document identifier"),
         text: z.string().min(10).describe("Full policy document text"),
-      },
+      })),
       annotations: { title: "Add Policy Document", destructiveHint: false },
     },
     async ({ document_id, text }) => {
@@ -693,7 +707,7 @@ const handler = createMcpHandler(() => {
         const tenant = store?.tenant;
         if (!tenant) throw new Error("Unauthorized");
         if (tenant.role !== "admin") {
-          return { content: [{ type: "text", text: "Forbidden: Admin role required" }], isError: true };
+          return { content: [{ type: "text" as const, text: "Forbidden: Admin role required" }], isError: true };
         }
 
         const lines = text.split("\n").filter((l) => l.trim().length > 0);
@@ -719,302 +733,51 @@ const handler = createMcpHandler(() => {
         return {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `Successfully added policy document '${document_id}' with ${lines.length} passages.`,
             },
           ],
           structuredContent: { document_id, passagesCount: lines.length },
         };
       } catch (error: any) {
-        return { content: [{ type: "text", text: `Error adding document: ${error.message}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Error adding document: ${error.message}` }], isError: true };
       }
     }
   );
 
   return server as any;
-});
+},
+  { allowedOriginHostnames: "*" }
+);
 
 export default {
   async fetch(request: Request, env: Record<string, any>, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const origin = url.origin;
 
-    if (url.pathname === "/.well-known/oauth-protected-resource") {
-      return Response.json({
-        resource: origin,
-        authorization_servers: [origin],
-        scopes_supported: ["mcp:tools", "mcp:resources"],
-      });
-    }
+    const authResponse = await handleOAuthRoutes(request, env, origin, "Stockroom Sales Assistant (Step 09)");
+    if (authResponse) return authResponse;
 
-    if (url.pathname === "/.well-known/oauth-authorization-server") {
-      return Response.json({
-        issuer: origin,
-        authorization_endpoint: `${origin}/api/auth/oauth2/authorize`,
-        token_endpoint: `${origin}/api/auth/oauth2/token`,
-        registration_endpoint: `${origin}/api/auth/oauth2/register`,
-        code_challenge_methods_supported: ["S256"],
-        response_types_supported: ["code"],
-        grant_types_supported: ["authorization_code", "refresh_token"],
-        token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
-      });
-    }
-
-    if (url.pathname === "/api/auth/oauth2/register" && request.method === "POST") {
-      let body: any = {};
-      try {
-        body = await request.json();
-      } catch {}
-      return Response.json(
-        {
-          client_id: "client_" + Math.random().toString(36).substring(2, 10),
-          client_secret: "secret_" + Math.random().toString(36).substring(2, 12),
-          client_id_issued_at: Math.floor(Date.now() / 1000),
-          client_name: body.client_name || "MCP Client",
-          redirect_uris: body.redirect_uris || [],
-          grant_types: ["authorization_code", "refresh_token"],
-          response_types: ["code"],
-          token_endpoint_auth_method: body.token_endpoint_auth_method || "none",
-        },
-        { status: 201 }
-      );
-    }
-
-    if (url.pathname === "/api/auth/oauth2/authorize") {
-      const redirectUri = url.searchParams.get("redirect_uri") || request.headers.get("referer");
-      const state = url.searchParams.get("state") || "";
-
-      if (request.method === "POST") {
-        const formData = await request.formData();
-        const roleChoice = formData.get("role") || "admin";
-        const targetRedirect = formData.get("redirect_uri") || redirectUri;
-        const targetState = formData.get("state") || state;
-
-        if (!targetRedirect) return new Response("Missing redirect_uri", { status: 400 });
-
-        const code = "auth_code_" + Math.random().toString(36).substring(2, 15);
-
-        if (env?.DB) {
-          try {
-            let userId = "user_alice";
-            let orgId = "org_acme";
-            let role = "admin";
-
-            if (roleChoice === "member") {
-              userId = "user_bob";
-              role = "member";
-            } else if (roleChoice === "enterprise") {
-              userId = "user_ceo";
-              orgId = "org_enterprise";
-              role = "admin";
-            }
-
-            await env.DB.prepare(
-              "INSERT OR IGNORE INTO organization (id, name, slug, createdAt) VALUES (?, ?, ?, ?)"
-            )
-              .bind(orgId, orgId === "org_enterprise" ? "Enterprise Corp" : "Acme Corp", orgId, new Date().toISOString())
-              .run();
-            await env.DB.prepare(
-              "INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, ?, ?)"
-            )
-              .bind(userId, userId, `${userId}@example.com`, new Date().toISOString(), new Date().toISOString())
-              .run();
-            await env.DB.prepare(
-              "INSERT OR IGNORE INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)"
-            )
-              .bind(`mem_${userId}`, orgId, userId, role, new Date().toISOString())
-              .run();
-
-            await env.DB.prepare(
-              "INSERT OR REPLACE INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)"
-            )
-              .bind(
-                code,
-                `code_${code}`,
-                JSON.stringify({ userId, orgId, role }),
-                new Date(Date.now() + 300000).toISOString(),
-                new Date().toISOString(),
-                new Date().toISOString()
-              )
-              .run();
-          } catch (err) {
-            console.error("Failed to seed auth code in D1:", err);
-          }
-        }
-
-        const redirectUrl = new URL(String(targetRedirect));
-        redirectUrl.searchParams.set("code", code);
-        if (targetState) redirectUrl.searchParams.set("state", String(targetState));
-        return Response.redirect(redirectUrl.toString(), 302);
-      }
-
-      if (!redirectUri) return new Response("Missing redirect_uri", { status: 400 });
-
-      const html = `<!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="utf-8">
-          <title>Stockroom Sign In - MCP Apps</title>
-          <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f6f8; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-            .card { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 400px; text-align: center; }
-            h2 { color: #111; margin-bottom: 24px; }
-            button { width: 100%; padding: 12px; margin: 10px 0; border: none; border-radius: 6px; font-size: 16px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
-            .btn-admin { background: #2563eb; color: white; }
-            .btn-admin:hover { background: #1d4ed8; }
-            .btn-member { background: #4b5563; color: white; }
-            .btn-member:hover { background: #374151; }
-            .btn-enterprise { background: #7c3aed; color: white; }
-            .btn-enterprise:hover { background: #6d28d9; }
-          </style>
-        </head>
-        <body>
-          <div class="card">
-            <h2>Sign in to Stockroom</h2>
-            <form method="POST">
-              <input type="hidden" name="redirect_uri" value="${redirectUri}" />
-              <input type="hidden" name="state" value="${state}" />
-              <button type="submit" name="role" value="admin" class="btn-admin">Sign in as Admin (Acme Corp)</button>
-              <button type="submit" name="role" value="member" class="btn-member">Sign in as Member (Acme Corp)</button>
-              <button type="submit" name="role" value="enterprise" class="btn-enterprise">Sign in as Enterprise CEO (Enterprise Corp)</button>
-            </form>
-          </div>
-        </body>
-      </html>`;
-
-      return new Response(html, { headers: { "Content-Type": "text/html" } });
-    }
-
-    if (url.pathname === "/api/auth/oauth2/token" && request.method === "POST") {
-      let code = "";
-      try {
-        const contentType = request.headers.get("content-type") || "";
-        if (contentType.includes("application/json")) {
-          const body = (await request.json()) as any;
-          code = body.code;
-        } else {
-          const text = await request.text();
-          const params = new URLSearchParams(text);
-          code = params.get("code") || "";
-        }
-      } catch {}
-
-      let accessToken = "test_admin";
-
-      if (env?.DB && code) {
-        try {
-          const row = await env.DB.prepare("SELECT value FROM verification WHERE id = ?").bind(code).first();
-          if (row && row.value) {
-            const authData = JSON.parse(row.value as string);
-            const tokenVal = "sess_" + Math.random().toString(36).substring(2, 15);
-            await env.DB.prepare(
-              "INSERT INTO session (id, token, userId, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)"
-            )
-              .bind(
-                `sess_id_${Math.random().toString(36).substring(2, 8)}`,
-                tokenVal,
-                authData.userId,
-                new Date(Date.now() + 86400000).toISOString(),
-                new Date().toISOString(),
-                new Date().toISOString()
-              )
-              .run();
-            accessToken = tokenVal;
-          }
-        } catch (err) {
-          console.error("Failed to exchange code for token in D1:", err);
-        }
-      } else if (code === "test_member") {
-        accessToken = "test_member";
-      } else if (code === "test_enterprise") {
-        accessToken = "test_enterprise";
-      }
-
-      return Response.json({
-        access_token: accessToken,
-        token_type: "Bearer",
-        expires_in: 3600,
-        refresh_token: "refresh_" + Math.random().toString(36).substring(2, 12),
-      });
-    }
-
-    if (url.pathname.startsWith("/api/auth/")) {
-      if (env?.DB) {
-        const { getAuth } = await import("./auth.js");
-        const auth = getAuth(env.DB);
-        return auth.handler(request);
-      }
-      return Response.json({ status: "ok", message: "Better Auth handler placeholder" });
+    if (url.pathname === "/health") {
+      return Response.json({ status: "ok", service: "learn-mcp-step-09" });
     }
 
     if (url.pathname === "/mcp") {
-      const authHeader = request.headers.get("Authorization");
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        return new Response(
-          JSON.stringify({ error: "Unauthorized", message: "Missing or invalid Bearer token" }),
-          {
-            status: 401,
-            headers: {
-              "Content-Type": "application/json",
-              "WWW-Authenticate": `Bearer realm="/mcp", error="invalid_token", resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
-            },
-          }
-        );
+      const caller = await verifyBearerAndMembership(request, env, origin);
+      if (!caller) {
+        return unauthorizedResponse(request, origin);
       }
-
-      const token = authHeader.replace("Bearer ", "").trim();
-      let orgId = "org_acme";
-      let userId = "user_alice";
-      let role = "admin";
-      let tier: "shared" | "enterprise" = "shared";
-
-      if (token === "test_admin") {
-        orgId = "org_acme";
-        userId = "user_alice";
-        role = "admin";
-      } else if (token === "test_member") {
-        orgId = "org_acme";
-        userId = "user_bob";
-        role = "member";
-      } else if (token === "test_enterprise") {
-        orgId = "org_enterprise";
-        userId = "user_ceo";
-        role = "admin";
-        tier = "enterprise";
-      } else if (env?.DB && token.startsWith("sess_")) {
-        try {
-          const session = await env.DB.prepare("SELECT * FROM session WHERE token = ?").bind(token).first();
-          if (session && session.userId) {
-            userId = session.userId as string;
-            const member = await env.DB.prepare(
-              "SELECT organizationId, role FROM member WHERE userId = ? LIMIT 1"
-            )
-              .bind(userId)
-              .first();
-            if (member) {
-              orgId = member.organizationId as string;
-              role = (member.role as string) || "member";
-              if (orgId === "org_enterprise") tier = "enterprise";
-            }
-          }
-        } catch {}
-      } else if (token.includes(":")) {
-        const parts = token.split(":");
-        orgId = parts[0] || orgId;
-        userId = parts[1] || userId;
-        role = parts[2] || role;
-      }
-
       const tenant: TenantContext = {
-        orgId,
-        userId,
-        role,
-        tier,
+        orgId: caller.orgId,
+        userId: caller.userId,
+        role: caller.role,
+        tier: caller.orgId === "org_enterprise" ? "enterprise" : "shared",
         requestId: crypto.randomUUID(),
       };
 
       return contextStorage.run({ env: env || {}, tenant }, async () => {
-        return handler(request, env, ctx);
+        const res = await handler(normalizeMcpRequest(request), env, ctx);
+        return withCors(res, request);
       });
     }
 

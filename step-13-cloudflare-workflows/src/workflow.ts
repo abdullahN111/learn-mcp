@@ -3,7 +3,7 @@ import {
   type WorkflowEvent,
   type WorkflowStep,
 } from "cloudflare:workers";
-import { Pool } from "@neondatabase/serverless";
+import { Pool } from "pg";
 import type { TenantEnvelope } from "./imports.js";
 
 export const SALES_REPORT_WORKFLOW_NAME = "learn-mcp-step-13-generate-sales-report";
@@ -203,7 +203,7 @@ export class InMemoryReportStore {
 export const testReportStore = new InMemoryReportStore();
 
 function getConnectionString(env: Record<string, any> | undefined): string | undefined {
-  const raw = env?.DATABASE_URL || process.env.DATABASE_URL;
+  const raw = env?.HYPERDRIVE?.connectionString || (process.env.VITEST ? (env?.DATABASE_URL || process.env.DATABASE_URL) : undefined);
   if (!raw || typeof raw !== "string") return undefined;
   return raw.replace("&channel_binding=require", "");
 }
@@ -217,7 +217,7 @@ async function runTenantTx<T>(
   if (!connectionString) {
     throw new Error("DATABASE_URL not configured");
   }
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, max: 1 });
   const client = await pool.connect();
   try {
     await client.query("BEGIN;");
